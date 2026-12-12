@@ -1,0 +1,51 @@
+{
+  "note": "Edit this file to add or change sources. Search links open the store's own search page; JogWheel is not affiliated with any of them.",
+  "groups": [
+    {
+      "id": "buy",
+      "title": "Buy and download",
+      "blurb": "Paying the artist or label directly. Check each store's terms for DJ use.",
+      "sources": [
+        {"name": "Bandcamp", "url": "https://bandcamp.com", "search": "https://bandcamp.com/search?q={q}",
+         "blurb": "Artists and small labels sell direct. Best place for independent and local releases, and for early drops from artists you follow."},
+        {"name": "Beatport", "url": "https://www.beatport.com", "search": "https://www.beatport.com/search?q={q}",
+         "blurb": "Electronic music with key and BPM already listed on every track."},
+        {"name": "Traxsource", "url": "https://www.traxsource.com", "search": "https://www.traxsource.com/search?term={q}",
+         "blurb": "Deep, soulful and Afro house, with a strong catalogue of the genres you play."},
+        {"name": "Juno Download", "url": "https://www.junodownload.com", "search": "https://www.junodownload.com/search/?q%5Ball%5D%5B%5D={q}",
+         "blurb": "House, techno, disco and more, with a long back catalogue."}
+      ]
+    },
+    {
+      "id": "free",
+      "title": "Free and artist-approved",
+      "blurb": "Only download what the artist has chosen to give away.",
+      "sources": [
+        {"name": "SoundCloud", "url": "https://soundcloud.com", "search": "https://soundcloud.com/search?q={q}",
+         "blurb": "Many artists enable free downloads on edits, mixes and new releases. Look for the download button on the track."},
+        {"name": "Hypeddit", "url": "https://hypeddit.com", "search": null,
+         "blurb": "Artists offer free downloads in exchange for a follow or share."}
+      ]
+    },
+    {
+      "id": "pools",
+      "title": "DJ record pools",
+      "blurb": "Subscription services that supply labels' promo releases to working DJs. Most need proof you are a DJ.",
+      "sources": [
+        {"name": "BPM Supreme", "url": "https://www.bpmsupreme.com", "search": null,
+         "blurb": "Pool with a strong hip hop, R&B and open-format catalogue."},
+        {"name": "DJcity", "url": "https://www.djcity.com", "search": null,
+         "blurb": "Pool known for hip hop, R&B and edits made for DJs."},
+        {"name": "ZIPDJ", "url": "https://www.zipdj.com", "search": null,
+         "blurb": "Pool with a wide mix of genres and DJ edits."}
+      ]
+    }
+  ],
+  "exclusives": [
+    {"title": "Follow artists on Bandcamp", "text": "Followers hear about new releases and limited drops first, and often get a discount or a bonus track."},
+    {"title": "Join label mailing lists", "text": "Labels send promos and early links to their lists before releases hit the stores."},
+    {"title": "Message the artist", "text": "Local producers often share unreleased tracks with DJs who play their music and credit them."},
+    {"title": "Artist-direct drops in JogWheel", "text": "Artists will be able to offer exclusive tracks straight to DJs through the app.", "status": "planned"}
+  ],
+  "licence_note": "Buying a download is not the same as a licence to play in public. Venue licensing (SAMRO and CAPASSO in South Africa) is separate."
+}

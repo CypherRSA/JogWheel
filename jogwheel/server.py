@@ -1,0 +1,274 @@
+"""Local web server: serves the UI and a small JSON API. Listens on 127.0.0.1 only."""
+import json
+import mimetypes
+import secrets
+import threading
+import webbrowser
+from datetime import date
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse, parse_qs
+
+from . import config, exporters, jobs, platforms, updater, version
+from .core import analysis, ordering
+
+UI_DIR = Path(__file__).parent / "ui"
+DATA_DIR = Path(__file__).parent / "data"
+TOKEN = secrets.token_urlsafe(16)
+LOCK = threading.RLock()
+
+
+class Session:
+    """The set currently being worked on (one DJ, one window)."""
+
+    def __init__(self):
+        self.tracks, self.seq, self.aside, self.skipped = [], [], [], []
+        self.arc, self.settings, self.notes, self.folder = "up", ordering.Settings(), [], ""
+
+    def view(self):
+        rows, prev, flagged = [], None, 0
+        for i, t in enumerate(self.seq, 1):
+            note, bad, reasons = "Opener", False, []
+            if prev:
+                info = ordering.transition_info(prev, t, self.settings)
+                note, bad, reasons = ", ".join(info["notes"]) or "-", info["bad"], info["reasons"]
+                flagged += bad
+            rows.append({"pos": i, "name": t["name"], "artist": t["artist"], "key": t["key"],
+                         "key_src": t["key_src"], "bpm": t["bpm"], "bpm_src": t["bpm_src"],
+                         "energy": round(t.get("energy", 0.5), 3), "note": note, "bad": bad,
+                         "reasons": reasons})
+            prev = t
+        return {"arc": self.arc, "rows": rows, "flagged": flagged, "notes": self.notes,
+                "skipped": self.skipped, "folder": self.folder,
+                "aside": [{"n": n, "name": t["name"], "key": t["key"], "bpm": t["bpm"], "reason": r}
+                          for n, (t, r) in enumerate(self.aside, 1)]}
+
+
+S = Session()
+
+
+# ------------------------------------------------------------------- actions
+def _analyse_job(job, folder):
+    files = analysis.collect([folder])
+    if not files:
+        raise ValueError("No audio files found in that folder.")
+    cache, tracks, skipped = analysis.load_cache(), [], []
+    for i, f in enumerate(files):
+        job.update(i, len(files), f.name)
+        try:
+            tracks.append(analysis.build_track(f, cache))
+        except ImportError:
+            skipped.append({"name": f.name, "error": "Audio analysis libraries aren't installed. Run install.sh."})
+        except Exception as e:
+            skipped.append({"name": f.name, "error": str(e)[:160] or "couldn't read this file"})
+        if i % 5 == 4:
+            analysis.save_cache(cache)
+    analysis.save_cache(cache)
+    if len(tracks) < 2:
+        raise ValueError("Need at least 2 readable tracks to build a set.")
+    settings, why = ordering.auto_settings(tracks)
+    seq, aside = ordering.auto_build(tracks, "up", settings)
+    with LOCK:
+        S.tracks, S.seq, S.aside, S.skipped = tracks, seq, aside, skipped
+        S.arc, S.settings, S.folder = "up", settings, folder
+        S.notes = [n for n in (why, ordering.tempo_note(tracks, settings)) if n]
+    cfg = config.load()
+    cfg["last_folder"] = folder
+    config.save(cfg)
+    return S.view()
+
+
+def _edit(body):
+    cmd, a = body.get("cmd"), body.get("args", [])
+    with LOCK:
+        def pos(x):
+            n = int(x)
+            if not 1 <= n <= len(S.seq):
+                raise ValueError(f"There is no track {n}.")
+            return n - 1
+
+        if cmd == "move":
+            i, j = pos(a[0]), pos(a[1])
+            S.seq.insert(j, S.seq.pop(i))
+        elif cmd == "remove":
+            if len(S.seq) <= 2:
+                raise ValueError("A set needs at least 2 tracks.")
+            S.aside.append((S.seq.pop(pos(a[0])), "removed by you"))
+        elif cmd == "add":
+            n = int(a[0])
+            if not 1 <= n <= len(S.aside):
+                raise ValueError("That track isn't in the set-aside list.")
+            t, _ = S.aside.pop(n - 1)
+            S.seq.insert(ordering.best_slot(S.seq, t, S.settings), t)
+        elif cmd == "arc":
+            if a[0] not in ("up", "down", "mountain"):
+                raise ValueError("Energy must be up, down or mountain.")
+            S.arc = a[0]
+            S.seq = ordering.reorder(S.seq, S.arc, S.settings)
+        elif cmd == "auto":
+            S.seq = ordering.reorder(S.seq, S.arc, S.settings)
+        else:
+            raise ValueError("Unknown action.")
+        return S.view()
+
+
+def _export_job(job, tracks, name, dest, fmt, copy_files):
+    return exporters.export_set(tracks, name, dest, fmt, copy_files,
+                                progress=lambda d, t, m: job.update(d, t, m))
+
+
+def _list_dir(path):
+    p = Path(path).expanduser() if path else platforms.music_dir()
+    try:
+        p = p.resolve()
+        if not p.is_dir():
+            p = p.parent if p.exists() else platforms.music_dir()
+        dirs, audio = [], 0
+        for e in sorted(p.iterdir(), key=lambda x: x.name.lower()):
+            if e.name.startswith("."):
+                continue
+            try:
+                if e.is_dir():
+                    dirs.append({"name": e.name, "path": str(e)})
+                elif e.suffix.lower() in analysis.AUDIO_EXT:
+                    audio += 1
+            except OSError:
+                pass
+    except OSError as e:
+        raise ValueError(f"Can't open that folder ({e.__class__.__name__}).")
+    return {"path": str(p), "parent": str(p.parent) if p.parent != p else None, "dirs": dirs, "audio": audio,
+            "home": str(Path.home()), "music": str(platforms.music_dir())}
+
+
+def _state():
+    return {"profile": config.load(), "version": version.VERSION, "os": platforms.OS,
+            "formats": exporters.public_formats(), "today": date.today().isoformat(),
+            "config_dir": str(platforms.config_dir())}
+
+
+# ------------------------------------------------------------------- http
+class Handler(BaseHTTPRequestHandler):
+    server_version = "JogWheel"
+
+    def log_message(self, *a):
+        pass
+
+    def _send(self, code, body, ctype="application/json"):
+        data = body if isinstance(body, bytes) else json.dumps(body).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _host_ok(self):
+        host = (self.headers.get("Host") or "").split(":")[0]
+        return host in ("127.0.0.1", "localhost")
+
+    def _static(self, rel):
+        target = (UI_DIR / rel).resolve()
+        if not target.is_relative_to(UI_DIR.resolve()) or not target.is_file():
+            return self._send(404, {"error": "Not found"})
+        data = target.read_bytes()
+        if rel == "index.html":
+            data = data.replace(b"__TOKEN__", TOKEN.encode())
+        self._send(200, data, mimetypes.guess_type(str(target))[0] or "application/octet-stream")
+
+    def _route(self, method):
+        if not self._host_ok():
+            return self._send(403, {"error": "Forbidden"})
+        url = urlparse(self.path)
+        path = url.path
+        if not path.startswith("/api/"):
+            if method != "GET":
+                return self._send(405, {"error": "Method not allowed"})
+            return self._static("index.html" if path in ("/", "") else path.lstrip("/"))
+        if self.headers.get("X-JW-Token") != TOKEN:
+            return self._send(403, {"error": "Missing token. Reload the page."})
+        body = {}
+        if method == "POST":
+            n = int(self.headers.get("Content-Length") or 0)
+            try:
+                body = json.loads(self.rfile.read(n) or b"{}")
+            except ValueError:
+                return self._send(400, {"error": "Bad request"})
+        q = {k: v[0] for k, v in parse_qs(url.query).items()}
+        try:
+            self._send(200, self._api(method, path[5:], q, body))
+        except (ValueError, IndexError, KeyError) as e:
+            self._send(400, {"error": str(e) if isinstance(e, ValueError) else "Bad request"})
+        except Exception as e:
+            self._send(500, {"error": f"Something went wrong: {e.__class__.__name__}"})
+
+    def _api(self, method, route, q, body):
+        if route == "state":
+            return _state()
+        if route == "profile" and method == "POST":
+            cfg = config.load()
+            for k in ("dj_name", "city", "country"):
+                cfg[k] = str(body.get(k, cfg[k])).strip()[:80]
+            cfg["onboarded"] = True
+            return config.save(cfg)
+        if route == "fs":
+            return _list_dir(q.get("path", ""))
+        if route == "drives":
+            return {"drives": platforms.removable_drives()}
+        if route == "sources":
+            return json.loads((DATA_DIR / "sources.json").read_text(encoding="utf-8"))
+        if route == "setsorter/start" and method == "POST":
+            folder = str(body.get("path", "")).strip()
+            if not Path(folder).expanduser().is_dir():
+                raise ValueError("That folder doesn't exist.")
+            return {"job": jobs.start(_analyse_job, str(Path(folder).expanduser())).id}
+        if route == "setsorter/view":
+            return S.view()
+        if route == "setsorter/edit" and method == "POST":
+            return _edit(body)
+        if route == "export" and method == "POST":
+            with LOCK:
+                tracks = list(S.seq)
+            name = str(body.get("name") or "JogWheel set")
+            return {"job": jobs.start(_export_job, tracks, name, body.get("dest", ""),
+                                      body.get("format", ""), bool(body.get("copy"))).id}
+        if route.startswith("jobs/"):
+            job = jobs.get(route[5:])
+            if not job:
+                raise ValueError("Unknown job.")
+            return job.to_dict()
+        if route == "update/check":
+            return updater.check()
+        if route == "update/apply" and method == "POST":
+            info = updater.check()
+            if not info.get("newer") or not info.get("zip"):
+                raise ValueError("No update to install.")
+            return {"job": jobs.start(lambda j: updater.download_and_apply(j, info["zip"])).id}
+        raise ValueError("Unknown request.")
+
+    def do_GET(self):
+        self._route("GET")
+
+    def do_POST(self):
+        self._route("POST")
+
+
+def serve(port=8765, open_browser=True):
+    httpd = None
+    for p in range(port, port + 20):
+        try:
+            httpd = ThreadingHTTPServer(("127.0.0.1", p), Handler)
+            break
+        except OSError:
+            continue
+    if httpd is None:
+        raise SystemExit("Couldn't find a free port.")
+    url = f"http://127.0.0.1:{httpd.server_address[1]}/"
+    print(f"JogWheel {version.VERSION} is running at {url}\nPress Ctrl+C to quit.")
+    if open_browser:
+        threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("\nBye.")
+    finally:
+        httpd.server_close()

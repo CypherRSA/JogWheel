@@ -1,0 +1,220 @@
+"""Reading tracks: tags first, audio analysis only for what's missing.
+
+numpy/librosa are imported lazily so the rest of the app (and the tests)
+work without them.
+"""
+import json
+import sys
+from pathlib import Path
+
+from .. import platforms
+from .keys import CAMELOT_MAJOR, CAMELOT_MINOR, parse_key
+
+AUDIO_EXT = {".mp3", ".flac", ".wav", ".m4a", ".aac", ".ogg", ".opus", ".aiff", ".aif"}
+KS_MAJOR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88]
+KS_MINOR = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17]
+
+
+def parse_bpm(text):
+    try:
+        v = float(str(text).strip().split()[0])
+        return v if 40 <= v <= 250 else None
+    except (ValueError, IndexError):
+        return None
+
+
+def _tag_str(v):
+    if hasattr(v, "text"):
+        v = v.text
+    if isinstance(v, (list, tuple)):
+        v = v[0] if v else None
+    if isinstance(v, bytes):
+        v = v.decode("utf-8", "ignore")
+    return None if v is None else str(v)
+
+
+def read_tags(path):
+    """-> dict(key, bpm, title, artist, duration). Missing values are None."""
+    out = {"key": None, "bpm": None, "title": None, "artist": None, "duration": None}
+    try:
+        import mutagen
+
+        f = mutagen.File(str(path))
+        if f is None:
+            return out
+        if getattr(f, "info", None) is not None:
+            out["duration"] = getattr(f.info, "length", None)
+        for k, v in (f.tags.items() if f.tags is not None else []):
+            name, val = str(k).lower(), _tag_str(v)
+            if name in ("tkey", "initialkey", "key") or name.endswith(":initialkey"):
+                out["key"] = out["key"] or parse_key(val)
+            elif name in ("tbpm", "bpm", "tmpo") or name.endswith(":bpm"):
+                out["bpm"] = out["bpm"] or parse_bpm(val)
+            elif name in ("tit2", "title", "\xa9nam"):
+                out["title"] = out["title"] or val
+            elif name in ("tpe1", "artist", "\xa9art"):
+                out["artist"] = out["artist"] or val
+    except Exception:
+        pass
+    return out
+
+
+def estimate_bpm(y, sr, lo=75.0, hi=170.0):
+    """Tempo from autocorrelation of the onset envelope (no 120 BPM prior).
+    Folded into lo..hi; the mixing logic treats half/double time as equal."""
+    import librosa
+
+    hop = 128
+    oenv = librosa.onset.onset_strength(y=y, sr=sr, hop_length=hop)
+    oenv = oenv - oenv.mean()
+    ac = librosa.autocorrelate(oenv)
+    ac = ac / (ac[0] + 1e-9)
+    fps = sr / hop
+
+    def score_at(lag):
+        s = 0.0
+        for mult, w in ((1, 1.0), (2, 0.6), (4, 0.4)):
+            i = int(round(lag * mult))
+            if i < len(ac):
+                s += w * ac[i]
+        return s
+
+    lag_min, lag_max = int(fps * 60.0 / hi), int(fps * 60.0 / lo)
+    best_lag = max(range(lag_min, lag_max + 1), key=score_at)
+    l = best_lag
+    if 1 <= l < len(ac) - 1:
+        a, b, c = ac[l - 1], ac[l], ac[l + 1]
+        denom = a - 2 * b + c
+        shift = 0.5 * (a - c) / denom if abs(denom) > 1e-12 else 0.0
+        l = l + max(-1.0, min(1.0, shift))
+    bpm = 60.0 * fps / l
+    while bpm < lo:
+        bpm *= 2
+    while bpm > hi:
+        bpm /= 2
+    return float(round(float(bpm), 1))
+
+
+def _load_via_ffmpeg(path, offset, duration, sr):
+    import os
+    import subprocess
+    import tempfile
+
+    import librosa
+
+    with tempfile.TemporaryDirectory() as d:
+        out = os.path.join(d, "tmp.wav")
+        subprocess.run(
+            ["ffmpeg", "-v", "error", "-ss", str(offset), "-t", str(duration),
+             "-i", str(path), "-ac", "1", "-ar", str(sr), "-y", out],
+            check=True,
+        )
+        y, _ = librosa.load(out, sr=sr, mono=True)
+    return y, sr
+
+
+def analyse_audio(path, need_key, need_bpm):
+    """~90 s from the middle of the track: energy features, plus key/BPM if needed."""
+    import librosa
+    import numpy as np
+
+    sr = 22050
+    try:
+        dur = librosa.get_duration(path=str(path))
+    except Exception:
+        dur = 0
+    offset = max(0.0, dur / 2 - 45) if dur else 0.0
+    try:
+        y, sr = librosa.load(str(path), sr=sr, mono=True, offset=offset, duration=90)
+    except Exception:
+        y, sr = _load_via_ffmpeg(path, offset, 90, sr)
+
+    out = {
+        "rms": float(np.mean(librosa.feature.rms(y=y))),
+        "centroid": float(np.mean(librosa.feature.spectral_centroid(y=y, sr=sr))),
+        "onset": float(np.mean(librosa.onset.onset_strength(y=y, sr=sr))),
+    }
+    if dur:
+        out["duration"] = float(dur)
+    if need_bpm:
+        out["bpm"] = estimate_bpm(y, sr)
+    if need_key:
+        c = librosa.feature.chroma_stft(y=y, sr=sr, n_fft=4096, hop_length=2048).mean(axis=1)
+        best = (-2.0, 0, False)
+        for pc in range(12):
+            rolled = np.roll(c, -pc)
+            for minor, prof in ((False, KS_MAJOR), (True, KS_MINOR)):
+                r = float(np.corrcoef(rolled, prof)[0, 1])
+                if r > best[0]:
+                    best = (r, pc, minor)
+        _, pc, minor = best
+        out["key"] = f"{(CAMELOT_MINOR if minor else CAMELOT_MAJOR)[pc]}{'A' if minor else 'B'}"
+    return out
+
+
+# ------------------------------------------------------------------- cache
+def _cache_file():
+    return platforms.cache_dir() / "analysis.json"
+
+
+def load_cache():
+    for p in (_cache_file(), Path.home() / ".cache" / "setsorter" / "cache.json"):  # old location
+        try:
+            return json.loads(p.read_text())
+        except Exception:
+            continue
+    return {}
+
+
+def save_cache(cache):
+    try:
+        _cache_file().write_text(json.dumps(cache, default=float))
+    except Exception as e:
+        print(f"(could not save cache: {e})", file=sys.stderr)
+
+
+def build_track(path, cache):
+    path = Path(path)
+    st = path.stat()
+    ck = f"v2|{path.resolve()}|{st.st_size}|{int(st.st_mtime)}"
+    entry = cache.get(ck, {})
+    tags = read_tags(path)
+
+    key, bpm = tags["key"], tags["bpm"]
+    key_src = "tag" if key else None
+    bpm_src = "tag" if bpm else None
+    if not key and entry.get("key"):
+        key, key_src = entry["key"], "detected"
+    if not bpm and entry.get("bpm"):
+        bpm, bpm_src = entry["bpm"], "detected"
+
+    need_key, need_bpm = key is None, bpm is None
+    if need_key or need_bpm or "rms" not in entry:
+        res = analyse_audio(path, need_key, need_bpm)
+        entry.update(res)
+        if need_key and "key" in res:
+            key, key_src = res["key"], "detected"
+        if need_bpm and "bpm" in res:
+            bpm, bpm_src = res["bpm"], "detected"
+        cache[ck] = entry
+
+    return {
+        "path": str(path),
+        "name": tags["title"] or path.stem,
+        "artist": tags["artist"] or "",
+        "duration": tags["duration"] or entry.get("duration") or 0,
+        "key": key, "key_src": key_src,
+        "bpm": bpm, "bpm_src": bpm_src,
+        "rms": entry["rms"], "centroid": entry["centroid"], "onset": entry["onset"],
+    }
+
+
+def collect(paths):
+    files = []
+    for p in paths:
+        p = Path(p).expanduser()
+        if p.is_dir():
+            files += sorted(f for f in p.rglob("*") if f.suffix.lower() in AUDIO_EXT)
+        elif p.is_file() and p.suffix.lower() in AUDIO_EXT:
+            files.append(p)
+    return files

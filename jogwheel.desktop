@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=JogWheel
+Comment=Build DJ sets and export to your USB
+Exec=__DIR__/run.sh
+Terminal=false
+Categories=AudioVideo;Audio;
