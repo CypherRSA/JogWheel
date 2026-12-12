@@ -7,7 +7,10 @@ def write(items, set_name, out_dir, relative):
     for it in items:
         label = f"{it['artist']} - {it['name']}" if it.get("artist") else it["name"]
         lines.append(f"#EXTINF:{int(it.get('duration') or 0)},{label}")
-        p = os.path.relpath(it["export_path"], out_dir) if relative else it["export_path"]
+        if relative:  # compare canonical paths, or aliases (symlinks, Windows 8.3 names) break this
+            p = os.path.relpath(Path(it["export_path"]).resolve(), Path(out_dir).resolve())
+        else:
+            p = it["export_path"]
         lines.append(p.replace("\\", "/") if relative else p)
     path = Path(out_dir) / "playlist.m3u8"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")

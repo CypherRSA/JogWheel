@@ -46,7 +46,7 @@ def export_set(tracks, set_name, dest, fmt_id, copy_files=False, progress=None):
     fmt = _BY_ID.get(fmt_id)
     if not fmt or fmt["status"] != "ready":
         raise ValueError("That format isn't available yet.")
-    dest = Path(dest)
+    dest = Path(dest).resolve()  # one canonical path, so relative playlist paths come out right
     if not dest.is_dir():
         raise ValueError("Pick a destination folder or drive first.")
     if not tracks:

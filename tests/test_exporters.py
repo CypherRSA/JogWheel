@@ -34,6 +34,17 @@ class Export(unittest.TestCase):
         for p in paths:
             self.assertTrue((folder / p).exists())
 
+    def test_relative_paths_survive_aliased_destination(self):
+        """A symlinked/aliased drive path must still give plain relative playlist entries."""
+        link = Path(self.tmp.name) / "usb_link"
+        try:
+            link.symlink_to(self.usb)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks not available here")
+        r = exporters.export_set(self.tracks, "Aliased", link, "m3u8", copy_files=True)
+        paths = [l for l in (Path(r["folder"]) / "playlist.m3u8").read_text().splitlines() if not l.startswith("#")]
+        self.assertTrue(all(p[:5] in ("01 - ", "02 - ") for p in paths), paths)
+
     def test_rekordbox_xml_valid(self):
         r = exporters.export_set(self.tracks, "Friday", self.usb, "rekordbox_xml", copy_files=True)
         root = ET.parse(Path(r["folder"]) / "rekordbox.xml").getroot()
