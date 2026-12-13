@@ -45,6 +45,22 @@ class Ordering(unittest.TestCase):
         self.assertEqual(energies, sorted(energies))
         self.assertEqual(aside, [])
 
+    def test_two_track_clash_is_checked(self):
+        tr = [
+            mk("a", "8A", 120, 1),
+            mk("b", "3B", 120, 2)
+        ]
+        seq, aside = ordering.auto_build(tr, "up", S)
+
+        self.assertEqual(len(aside), 1)
+        self.assertEqual(len(seq), 1)
+        self.assertFalse(
+            any(
+                ordering.transition_info(seq[i], seq[i + 1], S)["bad"]
+                for i in range(len(seq) - 1)
+            )
+        )
+
     def test_clashing_track_is_set_aside(self):
         tr = [mk("a", "8A", 120, 1), mk("b", "9A", 121, 2), mk("c", "10A", 122, 3),
               mk("d", "11A", 122, 4), mk("odd", "3B", 90, 5), mk("e", "12A", 123, 6)]

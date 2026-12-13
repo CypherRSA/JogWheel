@@ -167,10 +167,12 @@ def auto_build(tracks, arc, s):
     max_aside = max(1, math.ceil(len(tracks) * MAX_ASIDE_FRACTION))
     while True:
         seq = reorder(active, arc, s)
-        if len(seq) <= 3 or len(aside) >= max_aside:
-            return seq, aside
-        bad = [i for i in range(len(seq) - 1) if transition_info(seq[i], seq[i + 1], s)["bad"]]
-        if not bad:
+        bad = [
+            i for i in range(len(seq) - 1)
+            if transition_info(seq[i], seq[i + 1], s)["bad"]
+        ]
+
+        if not bad or len(aside) >= max_aside:
             return seq, aside
         t = _pick_offender(seq, bad, s)
         pos = seq.index(t)

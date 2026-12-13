@@ -11,7 +11,7 @@ Tools for working DJs, by Neptune CE. Linux first, built to port to Windows and 
 ```bash
 sudo apt install python3 python3-venv ffmpeg
 git clone https://github.com/CypherRSA/JogWheel.git
-cd jogwheel
+cd JogWheel
 ./install.sh
 ./run.sh
 ```

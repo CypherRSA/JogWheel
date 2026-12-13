@@ -37,6 +37,22 @@ def public_formats():
     return [{k: f[k] for k in ("id", "label", "status", "works_with")} for f in FORMATS]
 
 
+def _same_file_contents(a, b):
+    try:
+        if a.stat().st_size != b.stat().st_size:
+            return False
+        with a.open("rb") as left, b.open("rb") as right:
+            while True:
+                left_chunk = left.read(1024 * 1024)
+                right_chunk = right.read(1024 * 1024)
+                if left_chunk != right_chunk:
+                    return False
+                if not left_chunk:
+                    return True
+    except OSError:
+        return False
+
+
 def safe_name(name):
     cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", str(name)).strip(" .")
     return cleaned[:100] or "Set"
@@ -68,7 +84,7 @@ def export_set(tracks, set_name, dest, fmt_id, copy_files=False, progress=None):
             progress(n - 1, len(tracks), src.name)
         if copy_files:
             target = out_dir / f"{n:02d} - {safe_name(src.stem)}{src.suffix}"
-            if not target.exists() or target.stat().st_size != src.stat().st_size:
+            if not target.exists() or not _same_file_contents(src, target):
                 shutil.copy2(src, target)
             path = target
         else:

@@ -34,6 +34,16 @@ class Export(unittest.TestCase):
         for p in paths:
             self.assertTrue((folder / p).exists())
 
+    def test_same_size_stale_usb_file_is_replaced(self):
+        folder = self.usb / "JogWheel" / "Stale"
+        folder.mkdir(parents=True)
+        stale_file = folder / "01 - One.mp3"
+        stale_file.write_bytes(b"y" * 1000)
+
+        exporters.export_set(self.tracks, "Stale", self.usb, "m3u8", copy_files=True)
+
+        self.assertEqual(stale_file.read_bytes(), b"x" * 1000)
+
     def test_relative_paths_survive_aliased_destination(self):
         """A symlinked/aliased drive path must still give plain relative playlist entries."""
         link = Path(self.tmp.name) / "usb_link"
