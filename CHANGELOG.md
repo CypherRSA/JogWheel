@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1
 
 ### Fixed
 - Corrected clash detection when arranging short DJ sets.
