@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
 from . import config, exporters, jobs, platforms, updater, version
-from .core import analysis, ordering
+from .core import analysis, drops, ordering
 
 UI_DIR = Path(__file__).parent / "ui"
 DATA_DIR = Path(__file__).parent / "data"
@@ -284,6 +284,21 @@ class Handler(BaseHTTPRequestHandler):
             return {"drives": platforms.removable_drives()}
         if route == "sources":
             return json.loads((DATA_DIR / "sources.json").read_text(encoding="utf-8"))
+        if route == "drops":
+            return drops.load_registry()
+        if route == "drops/channel":
+            cid = str(q.get("id", "")).strip()
+            force = q.get("refresh") == "1"
+            return drops.fetch_catalog(cid, force=force)
+        if route == "drops/downloaded":
+            cid = str(q.get("id", "")).strip()
+            dest = str(q.get("dest", "")).strip()
+            return {"downloaded": drops.list_downloaded(cid, dest)}
+        if route == "drops/download" and method == "POST":
+            cid = str(body.get("channel_id", "")).strip()
+            vid = str(body.get("video_id", "")).strip()
+            dest = str(body.get("dest", "")).strip()
+            return {"job": jobs.start(drops.download_track, cid, vid, dest).id}
         if route == "setsorter/start" and method == "POST":
             folder = str(body.get("path", "")).strip()
             if not Path(folder).expanduser().is_dir():
