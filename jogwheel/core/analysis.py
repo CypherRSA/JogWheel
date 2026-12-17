@@ -173,12 +173,26 @@ def save_cache(cache):
         print(f"(could not save cache: {e})", file=sys.stderr)
 
 
-def build_track(path, cache):
-    path = Path(path)
+def _cache_key(path):
     st = path.stat()
-    ck = f"v2|{path.resolve()}|{st.st_size}|{int(st.st_mtime)}"
+    return f"v2|{path.resolve()}|{st.st_size}|{int(st.st_mtime)}"
+
+
+def needs_audio(path, cache, tags=None):
+    """True when this track has to be analysed from its audio (slow); False when tags
+    and/or the cache already give us everything."""
+    path = Path(path)
+    tags = tags if tags is not None else read_tags(path)
+    entry = cache.get(_cache_key(path), {})
+    return (not (tags["key"] or entry.get("key")) or not (tags["bpm"] or entry.get("bpm"))
+            or "rms" not in entry)
+
+
+def build_track(path, cache, tags=None):
+    path = Path(path)
+    ck = _cache_key(path)
     entry = cache.get(ck, {})
-    tags = read_tags(path)
+    tags = tags if tags is not None else read_tags(path)
 
     key, bpm = tags["key"], tags["bpm"]
     key_src = "tag" if key else None

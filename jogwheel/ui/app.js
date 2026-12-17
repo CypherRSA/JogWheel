@@ -26,9 +26,10 @@ async function poll(id, onTick) {
   }
 }
 let toastTimer;
-function toast(msg) {
+function toast(msg, ok = false) {
   const t = $("#toast");
   t.textContent = msg;
+  t.className = ok ? "ok" : "";
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => (t.textContent = ""), 4500);
 }
@@ -36,7 +37,7 @@ const fmtBytes = (b) => (b > 2 ** 30 ? (b / 2 ** 30).toFixed(1) + " GB" : Math.r
 
 /* ------------------------------------------------------------ state */
 let state = null;
-const ss = { phase: "pick", folder: "", view: null, progress: null, drives: null,
+const ss = { phase: "pick", folder: "", view: null, progress: null, drives: null, job: null, ready: false,
   exp: { format: "m3u8", destPick: "", dest: "", copy: true, name: "", busy: false, progress: null, result: null } };
 const find = { q: "", data: null };
 let updateChecked = false;
@@ -107,8 +108,7 @@ async function pageSetsorter() {
     try { const v = await api("setsorter/view"); if (v.rows.length) { ss.view = v; ss.phase = "result"; await loadDrives(); } } catch (e) { /* nothing yet */ }
   }
   if (ss.phase === "working") {
-    return `<h1>SetSorter</h1><div class="working">${wheel("working")}<div class="bar"><i id="pbar"></i></div><p id="pmsg" class="muted">Starting</p>
-      <p class="fine">The first run reads every track. Next time it's much faster.</p></div>`;
+    return `<h1>SetSorter</h1><div class="working">${wheel("working")}<div id="workinfo">${workInfoHtml(ss.job)}</div></div>`;
   }
   if (ss.phase === "result") return resultHtml();
   const folder = ss.folder || state.profile.last_folder || "";
@@ -219,6 +219,8 @@ async function render() {
   const html = await (pages[route] || pageHome)();
   $("#app").innerHTML = route === "welcome" ? html : shell(route, html);
   window.scrollTo(0, y);
+  if (route === "setsorter") ss.ready = false;
+  paintJob();
   if (route === "welcome") requestAnimationFrame(() => $(".wheel")?.classList.add("once"));
 }
 
@@ -226,11 +228,103 @@ async function render() {
 async function edit(cmd, args) {
   try { ss.view = await api("setsorter/edit", { cmd, args }); render(); } catch (e) { toast(e.message); }
 }
-function ticker(j) {
-  ss.progress = j;
-  const bar = $("#pbar"), msg = $("#pmsg");
-  if (bar) bar.style.width = (j.total ? (100 * j.done) / j.total : 3) + "%";
-  if (msg) msg.textContent = j.total ? `${j.done} of ${j.total}: ${j.message}` : "Starting";
+const fmtClock = (sec) => { sec = Math.round(sec || 0); return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0"); };
+const fmtDur = (sec) => {
+  if (sec == null) return "";
+  if (sec < 60) return "under a minute";
+  const m = Math.round(sec / 60);
+  return m < 60 ? m + " min" : Math.floor(m / 60) + " h " + String(m % 60).padStart(2, "0") + " min";
+};
+const onRoute = (name) => (location.hash || "").startsWith("#/" + name);
+
+/* ---- long-running SetSorter job: full progress screen, plus a small badge when you leave the page */
+function workInfoHtml(j) {
+  const d = (j && j.detail) || {};
+  const pct = j && j.total ? Math.min(100, Math.round((100 * j.done) / j.total)) : 3;
+  let title = "Looking at your files", sub = j && j.total ? `${j.done} of ${j.total} checked` : "", stats = [];
+  if (d.stage === "analysing") {
+    title = `Track ${d.index} of ${d.found}`;
+    sub = d.current ? `Now: ${d.current}${d.phase === "remembered" ? " (remembered from last time)" : ""}` : "";
+    stats.push(`${d.known} remembered, ${d.new} to analyse`);
+    stats.push(`Elapsed ${fmtClock(j.elapsed)}`);
+    if (d.eta != null) stats.push(d.eta ? `About ${fmtDur(d.eta)} left` : "Nearly done");
+    else if (d.new) stats.push("Working out the time left");
+    if (d.phase === "audio" && d.analysed === 0) sub += ". The first track takes longer while the audio engine loads";
+  } else if (d.stage === "ordering") {
+    title = `Finding the best order for ${d.count} tracks`;
+    sub = "Almost there.";
+  }
+  const stopping = j && j.cancel_requested;
+  return `<p class="worktitle">${esc(title)}</p><p class="muted worksub">${esc(sub)}</p>
+    <div class="bar"><i style="width:${pct}%"></i></div>
+    <p class="fine">${stats.map(esc).join(" · ")}</p>
+    <button class="btn ghost" data-act="cancel-job" ${stopping ? "disabled" : ""}>${stopping ? "Stopping after this track" : "Cancel"}</button>
+    <p class="fine">Cancelling keeps every track analysed so far, so next time it picks up where it left off.</p>`;
+}
+
+function paintJob() {
+  const j = ss.job, running = j && j.status === "running";
+  const info = $("#workinfo");
+  if (info) info.innerHTML = workInfoHtml(j);
+  const d = (j && j.detail) || {};
+  document.title = running && d.stage === "analysing" ? `${d.index}/${d.found} · JogWheel` : "JogWheel";
+  const dock = $("#dock");
+  if (!dock) return;
+  const show = (running || ss.ready) && !onRoute("setsorter");
+  dock.hidden = !show;
+  if (!show) return;
+  if (running) {
+    const pct = j.total ? Math.min(100, Math.round((100 * j.done) / j.total)) : 3;
+    const line = d.stage === "analysing" ? `Track ${d.index} of ${d.found}${d.eta ? ", about " + fmtDur(d.eta) + " left" : ""}`
+      : d.stage === "ordering" ? "Finding the best order" : "Looking at your files";
+    dock.innerHTML = `<div><b>SetSorter is working</b><span>${esc(line)}</span></div><div class="bar small"><i style="width:${pct}%"></i></div>
+      <div class="dockbtns"><a class="btn small" href="#/setsorter">Open</a><button class="btn ghost small" data-act="cancel-job">Cancel</button></div>`;
+  } else {
+    dock.innerHTML = `<div><b>Your set is ready</b></div><div class="dockbtns"><a class="btn small" href="#/setsorter">View set</a><button class="btn ghost small" data-act="dismiss-ready">Dismiss</button></div>`;
+  }
+}
+
+async function trackAnalysis(id) {
+  ss.phase = "working"; ss.ready = false;
+  let fails = 0;
+  for (;;) {
+    let j;
+    try { j = await api("jobs/" + id); fails = 0; } catch (e) {
+      if (++fails > 5) { ss.phase = "pick"; ss.job = null; paintJob(); toast("Lost contact with JogWheel. Reload the page."); if (onRoute("setsorter")) render(); return; }
+      await sleep(1000); continue;
+    }
+    ss.job = j; paintJob();
+    if (j.status === "running") { await sleep(700); continue; }
+    ss.job = null;
+    if (j.status === "done") {
+      ss.view = j.result; ss.phase = "result"; ss.exp.result = null;
+      await loadDrives();
+      ss.ready = !onRoute("setsorter");
+      paintJob();
+      if (onRoute("setsorter")) render(); else toast("Your set is ready.", true);
+      return;
+    }
+    ss.phase = "pick"; paintJob();
+    if (j.status === "cancelled") toast("Cancelled. Tracks analysed so far are remembered.", true); else toast(j.error || "Something went wrong.");
+    if (onRoute("setsorter")) render();
+    return;
+  }
+}
+
+function updateHtml(i) {
+  const out = [`<p>${esc(i.message)}</p>`];
+  if (i.previous_failure) out.push(`<p class="fine" style="color:var(--coral)">Version ${esc(i.previous_failure.version)} didn't start on this computer (${esc(i.previous_failure.reason)}), so JogWheel went back to the version you had.</p>`);
+  if (i.newer) {
+    if (i.size || i.signed) out.push(`<p class="fine">${i.size ? "Download size " + fmtBytes(i.size) + ". " : ""}${i.signed ? "This release is signed, and JogWheel checks the signature before installing anything." : ""}</p>`);
+    if (i.notes) out.push(`<p class="fine" style="white-space:pre-wrap">${esc(i.notes)}</p>`);
+    if (i.can_install) out.push('<button class="btn" data-act="apply-update">Update now</button>');
+    else {
+      if (i.blocked_message) out.push(`<p class="fine">${esc(i.blocked_message)}</p>`);
+      if (i.blocked === "failed_before") out.push('<button class="btn ghost" data-act="apply-update" data-force="1">Try again anyway</button>');
+      if (i.page && i.blocked !== "git") out.push(`<a class="btn ghost" href="${esc(i.page)}" target="_blank" rel="noopener">Open release page</a>`);
+    }
+  }
+  return out.join(" ");
 }
 
 const actions = {
@@ -239,15 +333,19 @@ const actions = {
   async analyse() {
     const folder = ($("#folder").value || "").trim();
     if (!folder) return toast("Choose a folder first.");
-    ss.folder = folder; ss.phase = "working"; await render();
+    ss.folder = folder;
     try {
       const { job } = await api("setsorter/start", { path: folder });
-      ss.view = await poll(job, ticker);
-      ss.phase = "result"; ss.exp.result = null;
-      await loadDrives();
-    } catch (e) { ss.phase = "pick"; toast(e.message); }
-    render();
+      ss.phase = "working"; ss.job = { id: job, status: "running", detail: {}, done: 0, total: 0, elapsed: 0 };
+      await render();
+      trackAnalysis(job);
+    } catch (e) { toast(e.message); }
   },
+  async "cancel-job"() {
+    if (!ss.job || !ss.job.id) return;
+    try { ss.job = await api("jobs/" + ss.job.id + "/cancel", {}); paintJob(); toast("Stopping after the current track.", true); } catch (e) { toast(e.message); }
+  },
+  "dismiss-ready": () => { ss.ready = false; paintJob(); },
   up: (el) => { const n = +el.dataset.pos; if (n > 1) edit("move", [n, n - 1]); },
   down: (el) => { const n = +el.dataset.pos; if (n < ss.view.rows.length) edit("move", [n, n + 1]); },
   remove: (el) => edit("remove", [+el.dataset.pos]),
@@ -274,24 +372,35 @@ const actions = {
   },
   async "check-update"() {
     const box = $("#upd"); box.innerHTML = '<p class="muted">Checking</p>';
+    try { state.update = await api("update/check"); box.innerHTML = updateHtml(state.update); }
+    catch (e) { box.innerHTML = `<p style="color:var(--coral)">${esc(e.message)}</p>`; }
+  },
+  async "apply-update"(el) {
+    const box = $("#upd");
+    box.innerHTML = '<div class="bar"><i id="ubar" style="width:3%"></i></div><p class="fine" id="umsg">Starting</p>';
     try {
-      const i = await api("update/check"); state.update = i;
-      box.innerHTML = `<p>${esc(i.message)}</p>
-        ${i.newer && i.notes ? `<p class="fine" style="white-space:pre-wrap">${esc(i.notes)}</p>` : ""}
-        ${i.newer && i.can_self_update ? '<button class="btn" data-act="apply-update">Update now</button>' : ""}
-        ${i.newer && i.git_checkout ? '<p class="fine">This copy was installed with git. Run <code>git pull</code> in the JogWheel folder to update.</p>' : ""}
-        ${i.newer && !i.can_self_update && !i.git_checkout && i.page ? `<a class="btn ghost" href="${esc(i.page)}" target="_blank" rel="noopener">Open release page</a>` : ""}`;
+      const { job } = await api("update/apply", { force: !!(el && el.dataset.force) });
+      const r = await poll(job, (j) => {
+        const b = $("#ubar"), m = $("#umsg");
+        if (b) b.style.width = (j.total ? (100 * j.done) / j.total : 3) + "%";
+        if (m) m.textContent = j.message;
+      });
+      box.innerHTML = `<p style="color:var(--lagoon)"><b>Updated to ${esc(r.to)}.</b></p>
+        ${r.deps_changed ? '<p class="fine">This update needs new libraries. Run <code>./install.sh</code> in the JogWheel folder before analysing tracks.</p>' : ""}
+        <p class="fine">Your old version is kept as a safety net, and JogWheel goes back to it by itself if the new one doesn't start.</p>
+        ${r.restart_supported ? '<button class="btn" data-act="restart-app">Restart now</button>' : '<p class="fine">Close JogWheel and start it again to use the new version.</p>'}`;
     } catch (e) { box.innerHTML = `<p style="color:var(--coral)">${esc(e.message)}</p>`; }
   },
-  async "apply-update"() {
-    const box = $("#upd"); box.innerHTML = '<p class="muted">Updating. Keep this window open.</p>';
-    try {
-      const { job } = await api("update/apply", {});
-      const r = await poll(job);
-      box.innerHTML = `<p style="color:var(--lagoon)"><b>Updated.</b> Close JogWheel and start it again to use the new version.</p>
-        ${r.deps_changed ? '<p class="fine">This update needs new libraries. Run <code>./install.sh</code> before restarting.</p>' : ""}
-        <p class="fine">Your old version was backed up to ${esc(r.backup)}.</p>`;
-    } catch (e) { box.innerHTML = `<p style="color:var(--coral)">${esc(e.message)}</p>`; }
+  async "restart-app"() {
+    const box = $("#upd");
+    try { await api("restart", {}); } catch (e) { return toast(e.message); }
+    box.innerHTML = '<p class="muted">Restarting JogWheel</p>';
+    await sleep(1500);
+    for (let n = 0; n < 40; n++) {
+      try { const r = await fetch("/"); if (r.ok) { location.reload(); return; } } catch (e) { /* still restarting */ }
+      await sleep(750);
+    }
+    box.innerHTML = '<p style="color:var(--coral)">JogWheel did not come back. Start it again from your app menu.</p>';
   },
 };
 
@@ -370,6 +479,10 @@ async function folderPicker(start, onPick) {
 (async function boot() {
   try { state = await api("state"); } catch (e) { $("#app").innerHTML = `<p style="padding:30px">Couldn't reach JogWheel (${esc(e.message)}). Reload the page.</p>`; return; }
   window.addEventListener("hashchange", render);
+  try {  // a page reload mid-analysis picks the running job back up
+    const active = (await api("jobs/active")).jobs.find((j) => j.kind === "setsorter");
+    if (active) { ss.job = active; ss.phase = "working"; trackAnalysis(active.id); }
+  } catch (e) { /* nothing running */ }
   if (!location.hash) location.hash = state.profile.onboarded ? "#/home" : "#/welcome";
   else render();
 })();

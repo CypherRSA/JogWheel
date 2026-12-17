@@ -1,8 +1,10 @@
 """Local web server: serves the UI and a small JSON API. Listens on 127.0.0.1 only."""
 import json
 import mimetypes
+import os
 import secrets
 import threading
+import time
 import webbrowser
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -48,30 +50,71 @@ S = Session()
 
 
 # ------------------------------------------------------------------- actions
+def _eta(times, remaining):
+    """Seconds left, from the recent per-track times (the first track includes loading the
+    audio engine, so it is left out once there are enough samples)."""
+    if remaining <= 0:
+        return 0
+    if not times:
+        return None
+    recent = times[1:][-5:] if len(times) >= 3 else times
+    return int(sum(recent) / len(recent) * remaining)
+
+
 def _analyse_job(job, folder):
+    job.detail = {"stage": "scanning"}
     files = analysis.collect([folder])
     if not files:
         raise ValueError("No audio files found in that folder.")
-    cache, tracks, skipped = analysis.load_cache(), [], []
+    cache, n = analysis.load_cache(), len(files)
+
+    plans = []  # (file, tags, needs a full audio analysis?)
     for i, f in enumerate(files):
-        job.update(i, len(files), f.name)
+        job.check()
+        job.update(i, n, f.name)
         try:
-            tracks.append(analysis.build_track(f, cache))
-        except ImportError:
-            skipped.append({"name": f.name, "error": "Audio analysis libraries aren't installed. Run install.sh."})
-        except Exception as e:
-            skipped.append({"name": f.name, "error": str(e)[:160] or "couldn't read this file"})
-        if i % 5 == 4:
-            analysis.save_cache(cache)
-    analysis.save_cache(cache)
+            tags = analysis.read_tags(f)
+            plans.append((f, tags, analysis.needs_audio(f, cache, tags)))
+        except OSError:
+            plans.append((f, None, True))
+    to_do = sum(1 for p in plans if p[2])
+    job.detail = {"stage": "analysing", "found": n, "known": n - to_do, "new": to_do,
+                  "analysed": 0, "index": 0, "current": "", "phase": "", "eta": None}
+
+    tracks, skipped, times = [], [], []
+    try:
+        for i, (f, tags, needs) in enumerate(plans):
+            job.check()
+            job.update(i, n, f.name)
+            job.detail.update(index=i + 1, current=f.name, phase="audio" if needs else "remembered")
+            t0 = time.monotonic()
+            try:
+                tracks.append(analysis.build_track(f, cache, tags))
+            except ImportError:
+                skipped.append({"name": f.name, "error": "Audio analysis libraries aren't installed. Run install.sh."})
+            except Exception as e:
+                skipped.append({"name": f.name, "error": str(e)[:160] or "couldn't read this file"})
+            if needs:
+                times.append(time.monotonic() - t0)
+                job.detail["analysed"] = len(times)
+                job.detail["eta"] = _eta(times, to_do - len(times))
+            if i % 5 == 4:
+                analysis.save_cache(cache)
+    finally:
+        analysis.save_cache(cache)  # even if cancelled: what's done is remembered for next time
     if len(tracks) < 2:
         raise ValueError("Need at least 2 readable tracks to build a set.")
+
+    job.detail = {"stage": "ordering", "count": len(tracks)}
+    job.update(0, 1, "Finding the best order")
     settings, why = ordering.auto_settings(tracks)
-    seq, aside = ordering.auto_build(tracks, "up", settings)
+    seq, aside = ordering.auto_build(
+        tracks, "up", settings, check=job.check,
+        progress=lambda d, t: job.update(d, t, "Finding the best order"))
     with LOCK:
         S.tracks, S.seq, S.aside, S.skipped = tracks, seq, aside, skipped
         S.arc, S.settings, S.folder = "up", settings, folder
-        S.notes = [n for n in (why, ordering.tempo_note(tracks, settings)) if n]
+        S.notes = [n_ for n_ in (why, ordering.tempo_note(tracks, settings)) if n_]
     cfg = config.load()
     cfg["last_folder"] = folder
     config.save(cfg)
@@ -113,8 +156,11 @@ def _edit(body):
 
 
 def _export_job(job, tracks, name, dest, fmt, copy_files):
-    return exporters.export_set(tracks, name, dest, fmt, copy_files,
-                                progress=lambda d, t, m: job.update(d, t, m))
+    def progress(done, total, message):
+        job.check()
+        job.update(done, total, message)
+
+    return exporters.export_set(tracks, name, dest, fmt, copy_files, progress=progress)
 
 
 def _list_dir(path):
@@ -144,6 +190,28 @@ def _state():
     return {"profile": config.load(), "version": version.VERSION, "os": platforms.OS,
             "formats": exporters.public_formats(), "today": date.today().isoformat(),
             "config_dir": str(platforms.config_dir())}
+
+
+_HTTPD = None
+_RESTART = {"wanted": False}
+RESTART_CODE = 75  # tells launcher.py to start JogWheel again
+
+
+def _request_restart():
+    if os.environ.get("JOGWHEEL_LAUNCHER") != "1":
+        raise ValueError("Close JogWheel and start it again to finish the update.")
+    _RESTART["wanted"] = True
+    threading.Timer(0.5, lambda: _HTTPD.shutdown()).start()
+    return {"restarting": True}
+
+
+def _write_health():
+    """Tells launcher.py this version started properly (it rolls back an update otherwise)."""
+    try:
+        (platforms.config_dir() / "healthy.json").write_text(
+            json.dumps({"version": version.VERSION, "pid": os.getpid(), "time": time.time()}))
+    except OSError:
+        pass
 
 
 # ------------------------------------------------------------------- http
@@ -220,7 +288,7 @@ class Handler(BaseHTTPRequestHandler):
             folder = str(body.get("path", "")).strip()
             if not Path(folder).expanduser().is_dir():
                 raise ValueError("That folder doesn't exist.")
-            return {"job": jobs.start(_analyse_job, str(Path(folder).expanduser())).id}
+            return {"job": jobs.start(_analyse_job, str(Path(folder).expanduser()), kind="setsorter").id}
         if route == "setsorter/view":
             return S.view()
         if route == "setsorter/edit" and method == "POST":
@@ -230,19 +298,28 @@ class Handler(BaseHTTPRequestHandler):
                 tracks = list(S.seq)
             name = str(body.get("name") or "JogWheel set")
             return {"job": jobs.start(_export_job, tracks, name, body.get("dest", ""),
-                                      body.get("format", ""), bool(body.get("copy"))).id}
+                                      body.get("format", ""), bool(body.get("copy")), kind="export").id}
+        if route == "jobs/active":
+            return {"jobs": [j.to_status() for j in jobs.running()]}
         if route.startswith("jobs/"):
-            job = jobs.get(route[5:])
+            parts = route.split("/")
+            job = jobs.get(parts[1])
             if not job:
                 raise ValueError("Unknown job.")
-            return job.to_dict()
+            if len(parts) == 3 and parts[2] == "cancel" and method == "POST":
+                job.cancel()
+            return job.to_status()
         if route == "update/check":
             return updater.check()
         if route == "update/apply" and method == "POST":
+            if body.get("force"):
+                updater.clear_failure()
             info = updater.check()
-            if not info.get("newer") or not info.get("zip"):
-                raise ValueError("No update to install.")
-            return {"job": jobs.start(lambda j: updater.download_and_apply(j, info["zip"])).id}
+            if not info.get("can_install"):
+                raise ValueError(updater.BLOCKED_MESSAGES.get(info.get("blocked"), "There is no update to install."))
+            return {"job": jobs.start(lambda j: updater.download_and_apply(j, info), kind="update").id}
+        if route == "restart" and method == "POST":
+            return _request_restart()
         raise ValueError("Unknown request.")
 
     def do_GET(self):
@@ -253,6 +330,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def serve(port=8765, open_browser=True):
+    global _HTTPD
     httpd = None
     for p in range(port, port + 20):
         try:
@@ -262,13 +340,16 @@ def serve(port=8765, open_browser=True):
             continue
     if httpd is None:
         raise SystemExit("Couldn't find a free port.")
+    _HTTPD = httpd
     url = f"http://127.0.0.1:{httpd.server_address[1]}/"
     print(f"JogWheel {version.VERSION} is running at {url}\nPress Ctrl+C to quit.")
     if open_browser:
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+    _write_health()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
         print("\nBye.")
     finally:
         httpd.server_close()
+    return RESTART_CODE if _RESTART["wanted"] else 0

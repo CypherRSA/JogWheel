@@ -4,3 +4,7 @@ __pycache__/
 .DS_Store
 setorder.json
 setorder.m3u
+jogwheel.new/
+jogwheel.previous/
+jogwheel.failed/
+dist/

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.2.0
+
+### Safer updates
+- Releases are signed. JogWheel checks the signature before installing and refuses anything unsigned, altered or forged.
+- The new version is tested in a separate process before it replaces the old one, and must be newer than what you have.
+- The previous version is kept, and `launcher.py` puts it back automatically if the new version crashes or doesn't start.
+- Unsafe update files (escaping paths, links, zip bombs) are rejected; interrupted installs recover on the next start.
+- Clear messages for no release yet, no internet, or GitHub rate limits. "Restart now" button after updating.
+- Release tools: `tools/make_keys.py` and `tools/build_release.py` (see `docs/RELEASING.md`).
+
+### SetSorter
+- Ordering is much faster: a 99-track set used to take many minutes and now takes a few seconds, with the same quality of result.
+- The progress screen shows the track being read, how many were remembered from last time, elapsed time and time left.
+- A small badge shows progress when you leave the SetSorter page, and tells you when your set is ready.
+- Cancel button. Tracks analysed so far are kept, so the next run picks up where it stopped.
+- A page reload during analysis picks the running job back up.
+
+### Tests
+- Tests for signing (RFC 8032 vectors), every update failure case, launcher rollback, job cancellation and large sets.
+
 ## 0.1.1
 
 ### Fixed

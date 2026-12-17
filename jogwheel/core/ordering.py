@@ -91,51 +91,136 @@ def _targets(n, arc):
     return out
 
 
-def _order_cost(order, T, en, tgt, ew):
-    c = sum(T[order[i]][order[i + 1]] for i in range(len(order) - 1))
-    return c + ew * sum((en[t] - tgt[i]) ** 2 for i, t in enumerate(order))
+class _Matrix:
+    """Pairwise transition cost and 'bad' flags, worked out once per set."""
+
+    def __init__(self, tracks, s):
+        n = len(tracks)
+        self.cost = [[0.0] * n for _ in range(n)]
+        self.bad = [[False] * n for _ in range(n)]
+        for i in range(n):
+            for j in range(n):
+                if i != j:
+                    info = transition_info(tracks[i], tracks[j], s)
+                    self.cost[i][j], self.bad[i][j] = info["cost"], info["bad"]
 
 
-def optimise(tracks, arc, s, ew=ENERGY_WEIGHT, seed=7):
-    n = len(tracks)
+MOVE_WINDOW = 6  # how far a track may be nudged by an 'insert' move during local search
+
+
+def _total(order, cost, en, tgt, ew):
+    c = sum(cost[order[k]][order[k + 1]] for k in range(len(order) - 1))
+    return c + ew * sum((en[t] - tgt[k]) ** 2 for k, t in enumerate(order))
+
+
+def _local_search(order, cost, en, tgt, ew, check=None):
+    """Hill-climb with swaps and short moves. Each candidate is scored by only the
+    parts of the order it touches, so a pass costs O(n^2) instead of O(n^3)."""
+    o, n = order, len(order)
+
+    def e(k, t):
+        d = en[t] - tgt[k]
+        return ew * d * d
+
+    improved = True
+    while improved:
+        improved = False
+        if check:
+            check()
+        for i in range(n - 1):
+            for j in range(i + 1, n):
+                a, b = o[i], o[j]
+                edges = {k for k in (i - 1, i, j - 1, j) if 0 <= k < n - 1}
+                old = e(i, a) + e(j, b) + sum(cost[o[k]][o[k + 1]] for k in edges)
+                o[i], o[j] = b, a
+                new = e(i, b) + e(j, a) + sum(cost[o[k]][o[k + 1]] for k in edges)
+                if new < old - 1e-9:
+                    improved = True
+                else:
+                    o[i], o[j] = a, b
+        for i in range(n):
+            best_d, best_j = -1e-9, None
+            for j in range(max(0, i - MOVE_WINDOW), min(n - 1, i + MOVE_WINDOW) + 1):
+                if j == i:
+                    continue
+                lo, hi = min(i, j), max(i, j)
+                seg_old = o[lo:hi + 1]
+                seg_new = seg_old[:]
+                seg_new.insert(j - lo, seg_new.pop(i - lo))
+
+                def window(seg):
+                    c = sum(e(lo + x, t) for x, t in enumerate(seg))
+                    c += sum(cost[seg[x]][seg[x + 1]] for x in range(len(seg) - 1))
+                    if lo > 0:
+                        c += cost[o[lo - 1]][seg[0]]
+                    if hi < n - 1:
+                        c += cost[seg[-1]][o[hi + 1]]
+                    return c
+
+                d = window(seg_new) - window(seg_old)
+                if d < best_d:
+                    best_d, best_j = d, j
+            if best_j is not None:
+                o.insert(best_j, o.pop(i))
+                improved = True
+    return o
+
+
+def _iterations(n):
+    """Search effort that shrinks as sets grow, so big sets finish in seconds."""
+    return max(12, min(300, int(250_000 / (n * n))))
+
+
+def _optimise_idx(idxs, M, en, arc, ew, seed, check=None, progress=None):
+    """Best order of the tracks at positions idxs (indexes into the matrix)."""
+    n = len(idxs)
     if n <= 2:
-        return list(range(n))
-    T = [[transition_info(tracks[i], tracks[j], s)["cost"] if i != j else 0.0
-          for j in range(n)] for i in range(n)]
-    en = [t["energy"] for t in tracks]
+        return list(idxs)
     tgt = _targets(n, arc)
+    # start: lowest-energy track at the lowest target position, and so on
+    slots = sorted(range(n), key=lambda k: tgt[k])
+    ranked = sorted(idxs, key=lambda t: en[t])
+    start = [0] * n
+    for slot, t in zip(slots, ranked):
+        start[slot] = t
+    best = _local_search(start, M.cost, en, tgt, ew, check)
+    best_cost = _total(best, M.cost, en, tgt, ew)
     rng = random.Random(seed)
-    best_order, best_cost = None, float("inf")
-    for r in range(min(200, max(12, 4000 // n))):
-        order = sorted(range(n), key=lambda i: en[i], reverse=(arc == "down")) if r == 0 else rng.sample(range(n), n)
-        cur = _order_cost(order, T, en, tgt, ew)
-        improved = True
-        while improved:
-            improved = False
-            for i in range(n):
-                for j in range(i + 1, n):
-                    order[i], order[j] = order[j], order[i]
-                    c = _order_cost(order, T, en, tgt, ew)
-                    if c < cur - 1e-9:
-                        cur, improved = c, True
-                    else:
-                        order[i], order[j] = order[j], order[i]
-                    cand = order[:]
-                    cand.insert(j, cand.pop(i))
-                    c = _order_cost(cand, T, en, tgt, ew)
-                    if c < cur - 1e-9:
-                        order, cur, improved = cand, c, True
-        if cur < best_cost:
-            best_order, best_cost = order[:], cur
-    return best_order
+    iters = _iterations(n)
+    for it in range(iters):
+        if check:
+            check()
+        if progress:
+            progress(it, iters)
+        cand = best[:]
+        for _ in range(2 + n // 25):  # shake the order a little, then repair it
+            a, b = rng.randrange(n), rng.randrange(n)
+            cand[a], cand[b] = cand[b], cand[a]
+        cand = _local_search(cand, M.cost, en, tgt, ew, check)
+        c = _total(cand, M.cost, en, tgt, ew)
+        if c < best_cost - 1e-9:
+            best, best_cost = cand, c
+    if progress:
+        progress(iters, iters)
+    return best
 
 
-def reorder(seq, arc, s):
+def optimise(tracks, arc, s, ew=ENERGY_WEIGHT, seed=7, check=None, progress=None):
+    """Indexes into `tracks` in the best order found."""
+    if len(tracks) <= 2:
+        return list(range(len(tracks)))
+    M = _Matrix(tracks, s)
+    en = [t["energy"] for t in tracks]
+    return _optimise_idx(list(range(len(tracks))), M, en, arc, ew, seed, check, progress)
+
+
+def reorder(seq, arc, s, check=None, progress=None):
     """Re-order exactly these tracks (nothing added or removed)."""
+    seq = list(seq)
     if len(seq) < 2:
-        return list(seq)
+        return seq
     assign_energy(seq)
-    return [seq[i] for i in optimise(seq, arc, s)]
+    return [seq[i] for i in optimise(seq, arc, s, check=check, progress=progress)]
 
 
 def seq_cost(seq, s):
@@ -146,44 +231,62 @@ def _ok(a, b, s):
     return not transition_info(a, b, s)["bad"]
 
 
-def _pick_offender(seq, bad_positions, s):
-    """Of every track involved in a bad transition, pick the one that fits worst overall
-    (fewest clean partners; ties broken by how much removing it improves the set)."""
+def _pick_offender(order, bad_positions, M):
+    """Of every track in a bad transition, pick the one that fits worst overall:
+    fewest clean partners, then the biggest saving if it is removed."""
+    involved = {order[k] for k in bad_positions} | {order[k + 1] for k in bad_positions}
+
     def partners(t):
-        return sum(1 for o in seq if o is not t and (_ok(t, o, s) or _ok(o, t, s)))
+        return sum(1 for o in order if o != t and (not M.bad[t][o] or not M.bad[o][t]))
 
     def gain(t):
-        return seq_cost(seq, s) - seq_cost([x for x in seq if x is not t], s)
+        p, g = order.index(t), 0.0
+        if p > 0:
+            g += M.cost[order[p - 1]][t]
+        if p < len(order) - 1:
+            g += M.cost[t][order[p + 1]]
+        if 0 < p < len(order) - 1:
+            g -= M.cost[order[p - 1]][order[p + 1]]
+        return g
 
-    involved = {id(seq[i]): seq[i] for i in bad_positions}
-    involved.update({id(seq[i + 1]): seq[i + 1] for i in bad_positions})
-    return min(involved.values(), key=lambda t: (partners(t), -gain(t)))
+    return min(involved, key=lambda t: (partners(t), -gain(t), t))
 
 
-def auto_build(tracks, arc, s):
+def auto_build(tracks, arc, s, check=None, progress=None):
     """Best order found; tracks that can't mix cleanly are set aside, not forced in.
-    Returns (ordered_tracks, aside) where aside is a list of (track, reason)."""
-    active, aside = list(tracks), []
-    max_aside = max(1, math.ceil(len(tracks) * MAX_ASIDE_FRACTION))
+    Returns (ordered_tracks, aside) where aside is a list of (track, reason).
+    `check()` may raise to cancel; `progress(done, total)` reports the main search."""
+    tracks = list(tracks)
+    n = len(tracks)
+    if n == 0:
+        return [], []
+    assign_energy(tracks)
+    M = _Matrix(tracks, s)
+    en = [t["energy"] for t in tracks]
+    max_aside = max(1, math.ceil(n * MAX_ASIDE_FRACTION))
+    order = _optimise_idx(list(range(n)), M, en, arc, ENERGY_WEIGHT, 7, check, progress)
+    aside = []
     while True:
-        seq = reorder(active, arc, s)
-        bad = [
-            i for i in range(len(seq) - 1)
-            if transition_info(seq[i], seq[i + 1], s)["bad"]
-        ]
-
+        bad = [k for k in range(len(order) - 1) if M.bad[order[k]][order[k + 1]]]
         if not bad or len(aside) >= max_aside:
-            return seq, aside
-        t = _pick_offender(seq, bad, s)
-        pos = seq.index(t)
-        info = nb = None
-        if pos > 0 and transition_info(seq[pos - 1], t, s)["bad"]:
-            nb, info = seq[pos - 1], transition_info(seq[pos - 1], t, s)
-        elif pos + 1 < len(seq):
-            nb, info = seq[pos + 1], transition_info(t, seq[pos + 1], s)
-        reason = f"doesn't mix with \"{nb['name']}\": " + "; ".join(info["reasons"]) if info else "doesn't fit"
-        aside.append((t, reason))
-        active = [x for x in active if x is not t]
+            break
+        t = _pick_offender(order, bad, M)
+        p = order.index(t)
+        if p > 0 and M.bad[order[p - 1]][t]:
+            info = transition_info(tracks[order[p - 1]], tracks[t], s)
+            other = tracks[order[p - 1]]
+        else:
+            info = transition_info(tracks[t], tracks[order[p + 1]], s)
+            other = tracks[order[p + 1]]
+        aside.append((tracks[t], f"doesn't mix with \"{other['name']}\": " + "; ".join(info["reasons"])))
+        order.remove(t)
+        if check:
+            check()
+        # energies are relative to the set, so refresh them, then repair the gap locally
+        assign_energy([tracks[i] for i in order])
+        en = [x["energy"] for x in tracks]
+        order = _local_search(order, M.cost, en, _targets(len(order), arc), ENERGY_WEIGHT, check)
+    return [tracks[i] for i in order], aside
 
 
 def best_slot(seq, t, s):
