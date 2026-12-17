@@ -338,18 +338,121 @@ async function pageFind() {
 }
 
 /* ---- Settings */
+const cfgUi = { tab: "simple", diag: null, resetConfirm: false };
+
 async function pageSettings() {
   const p = state.profile;
-  return `<header><h1>Settings</h1></header>
-    <section class="cols2"><form class="formgrid" data-form="profile"><h2>Your profile</h2>
-      <label class="field"><span>DJ name</span><input type="text" id="dj" value="${esc(p.dj_name)}" required></label>
-      <label class="field"><span>City</span><input type="text" id="city" value="${esc(p.city)}"></label>
-      <label class="field"><span>Country</span><input type="text" id="country" list="countries" value="${esc(p.country)}"></label>
-      <datalist id="countries">${COUNTRIES.map((c) => `<option value="${c}">`).join("")}</datalist>
-      <div><button class="btn" type="submit">Save profile</button></div></form>
-    <div class="formgrid"><h2>Updates</h2><p>You have version <b>${esc(state.version)}</b>.</p>
-      <div><button class="btn" data-act="check-update">Check for updates</button></div><div id="upd"></div></div></section>
-    <p class="fine">Running on ${esc(state.os)}. Your settings are kept in ${esc(state.config_dir)}, so updating never touches them.</p>`;
+  if (cfgUi.tab === "advanced" && p.debug_mode && !cfgUi.diag) {
+    cfgUi.diag = await api("debug").catch(() => null);
+  }
+  const d = cfgUi.diag;
+  const setCss = `<style>
+    .st-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:16px;margin-top:16px}
+    .st-card{background:#0D2230;border:1px solid #1D4155;border-radius:14px;padding:18px 20px;display:flex;flex-direction:column;gap:14px}
+    .st-card.warn{border-color:rgba(242,107,91,.35);background:linear-gradient(160deg,#162330 0%,#0B1D29 100%)}
+    .st-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+    .st-head h2{margin:0;font-size:1.08rem}
+    .st-sel{background:#081620;color:inherit;border:1px solid #2B5166;border-radius:10px;padding:10px 12px;width:100%}
+  </style>`;
+
+  const simpleHtml = `<div class="st-grid">
+      <form class="st-card" data-form="profile">
+        <div class="st-head"><h2>Your profile</h2><span class="tag">Identity</span></div>
+        <label class="field"><span>DJ name</span><input type="text" id="dj" value="${esc(p.dj_name)}" required></label>
+        <label class="field"><span>City</span><input type="text" id="city" value="${esc(p.city)}"></label>
+        <label class="field"><span>Country</span><input type="text" id="country" list="countries" value="${esc(p.country)}"></label>
+        <datalist id="countries">${COUNTRIES.map((c) => `<option value="${c}">`).join("")}</datalist>
+        <div style="margin-top:4px"><button class="btn" type="submit">Save profile</button></div>
+      </form>
+      <div class="st-card">
+        <div class="st-head"><h2>Default folders</h2><span class="tag">Storage</span></div>
+        <label class="field"><span>SetSorter music folder</span>
+          <div class="pathrow">
+            <input type="text" id="set-last-folder" value="${esc(p.last_folder || "")}" placeholder="/home/you/Music">
+            <button class="btn ghost small" data-act="pick-last-folder">Browse</button>
+          </div>
+        </label>
+        <label class="field"><span>Channels MP3 save folder</span>
+          <div class="pathrow">
+            <input type="text" id="set-drops-folder" value="${esc(p.drops_folder || "")}" placeholder="Default: ~/Music/JogWheel Drops">
+            <button class="btn ghost small" data-act="pick-drops-folder">Browse</button>
+          </div>
+        </label>
+        <div style="margin-top:4px"><button class="btn" data-act="save-folders">Save folders</button></div>
+      </div>
+    </div>
+    <div class="st-card" style="margin-top:16px">
+      <div class="st-head"><h2>Updates</h2><span class="tag" style="color:var(--amber);border-color:rgba(245,182,58,.4)">v${esc(state.version)}</span></div>
+      <p class="muted" style="margin:0">Signed releases are verified automatically before anything is installed.</p>
+      <div><button class="btn" data-act="check-update">Check for updates</button></div>
+      <div id="upd"></div>
+    </div>`;
+
+  const advHtml = `<div class="st-grid">
+      <div class="st-card">
+        <div class="st-head"><h2>SetSorter & audio</h2><span class="tag">Engine</span></div>
+        <label class="field"><span>Default energy arc</span>
+          <select id="set-arc" class="st-sel">
+            <option value="up" ${p.default_arc === "up" ? "selected" : ""}>Low to high (warm-up to peak)</option>
+            <option value="mountain" ${p.default_arc === "mountain" ? "selected" : ""}>Peak in the middle</option>
+            <option value="down" ${p.default_arc === "down" ? "selected" : ""}>High to low (closing set)</option>
+          </select>
+        </label>
+        <label class="field"><span>Harmonic & tempo strictness</span>
+          <select id="set-style" class="st-sel">
+            <option value="auto" ${p.mixing_style === "auto" ? "selected" : ""}>Auto (adapts to genre BPM)</option>
+            <option value="strict" ${p.mixing_style === "strict" ? "selected" : ""}>Strict harmonic (±3.5% BPM, tight key match)</option>
+            <option value="flexible" ${p.mixing_style === "flexible" ? "selected" : ""}>Flexible BPM (±8% BPM, looser key weight)</option>
+          </select>
+        </label>
+        <label class="field"><span>Channel download MP3 quality</span>
+          <select id="set-mp3q" class="st-sel">
+            <option value="0" ${String(p.mp3_quality || "0") === "0" ? "selected" : ""}>Best quality (~320 kbps VBR)</option>
+            <option value="2" ${String(p.mp3_quality) === "2" ? "selected" : ""}>Standard (~190 kbps, smaller files)</option>
+          </select>
+        </label>
+        <div style="margin-top:4px"><button class="btn" data-act="save-advanced">Save preferences</button></div>
+      </div>
+      <div class="st-card">
+        <div class="st-head"><h2>Detailed debug mode</h2><span class="tag" style="${p.debug_mode ? "color:var(--lagoon);border-color:var(--lagoon)" : ""}">${p.debug_mode ? "Active" : "Off"}</span></div>
+        <label class="checkrow">
+          <input type="checkbox" id="set-debug" data-act="toggle-debug" ${p.debug_mode ? "checked" : ""}>
+          <span><b>Enable detailed debug logging</b><br><small class="muted">Records tracebacks, yt-dlp/ffmpeg errors, and API timings to debug.log.</small></span>
+        </label>
+        ${p.debug_mode ? `<div style="background:#081620;border:1px solid #1D4155;border-radius:10px;padding:12px;font-size:.86rem">
+          ${d ? `<p class="fine"><b>OS:</b> ${esc(d.os)} · <b>Python:</b> ${esc(d.python)}</p>
+            <p class="fine"><b>ffmpeg:</b> ${d.ffmpeg ? esc(d.ffmpeg) : '<span style="color:var(--coral)">Not found</span>'} · <b>yt-dlp:</b> ${d.yt_dlp ? esc(d.yt_dlp) : '<span style="color:var(--coral)">Not found</span>'}</p>
+            <p class="fine"><b>Cache:</b> ${fmtBytes(d.cache_bytes || 0)} (${(d.cache_files || []).length} files)</p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+              <button class="btn ghost small" data-act="refresh-diag">Refresh</button>
+              <button class="btn ghost small" data-act="copy-log">Copy log</button>
+              <button class="btn ghost small" data-act="clear-log">Clear log</button>
+            </div>
+            <pre style="margin-top:10px;max-height:160px;overflow:auto;background:#050E15;padding:10px;border-radius:8px;font-size:.78rem;white-space:pre-wrap;color:#9BB3C1">${esc(d.log_tail || "No debug log entries yet.")}</pre>`
+          : `<p class="fine">Loading diagnostics…</p>`}
+        </div>` : `<p class="fine">Turn this on if something fails and you want to inspect or copy diagnostic logs.</p>`}
+      </div>
+    </div>
+    <div class="st-card warn" style="margin-top:16px">
+      <div class="st-head"><h2>Cache & reset</h2><span class="tag" style="color:var(--coral);border-color:rgba(242,107,91,.4)">Maintenance</span></div>
+      <p class="muted" style="margin:0">Clear cached track analysis and channel catalogs, or reset JogWheel back to factory settings. Your music files and downloaded MP3s are never deleted.</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <button class="btn ghost" data-act="clear-cache">Clear cache only</button>
+        ${cfgUi.resetConfirm
+          ? `<button class="btn" style="background:var(--coral);color:#0A1A25" data-act="confirm-reset">Yes, reset app to defaults</button><button class="btn ghost" data-act="cancel-reset">Cancel</button>`
+          : `<button class="btn ghost" style="border-color:var(--coral);color:var(--coral)" data-act="ask-reset">Reset app</button>`}
+      </div>
+    </div>`;
+
+  return `${setCss}<header style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+      <div><h1>Settings</h1><p class="muted" style="margin-top:4px">Keep it simple or fine-tune how JogWheel builds sets, downloads tracks, and logs errors.</p></div>
+      <div class="seg" role="group" aria-label="Settings mode">
+        <button class="${cfgUi.tab === "simple" ? "on" : ""}" data-act="set-tab" data-tab="simple">Simple</button>
+        <button class="${cfgUi.tab === "advanced" ? "on" : ""}" data-act="set-tab" data-tab="advanced">Advanced</button>
+      </div>
+    </header>
+    ${cfgUi.tab === "simple" ? simpleHtml : advHtml}
+    <p class="fine" style="margin-top:14px">Running on ${esc(state.os)}. Your settings are kept in ${esc(state.config_dir)}, so updating never touches them.</p>`;
 }
 
 /* ------------------------------------------------------------ router */
@@ -488,6 +591,73 @@ const actions = {
     try { ss.job = await api("jobs/" + ss.job.id + "/cancel", {}); paintJob(); toast("Stopping after the current track.", true); } catch (e) { toast(e.message); }
   },
   "dismiss-ready": () => { ss.ready = false; paintJob(); },
+  "set-tab"(el) { cfgUi.tab = el.dataset.tab; cfgUi.resetConfirm = false; render(); },
+  "pick-last-folder"() { folderPicker($("#set-last-folder").value, (p) => { $("#set-last-folder").value = p; }); },
+  "pick-drops-folder"() { folderPicker($("#set-drops-folder").value, (p) => { $("#set-drops-folder").value = p; }); },
+  async "save-folders"() {
+    try {
+      state.profile = await api("profile", {
+        last_folder: ($("#set-last-folder").value || "").trim(),
+        drops_folder: ($("#set-drops-folder").value || "").trim(),
+      });
+      drops.dest = state.profile.drops_folder || "";
+      toast("Default folders saved.", true);
+    } catch (e) { toast(e.message); }
+  },
+  async "save-advanced"() {
+    try {
+      state.profile = await api("profile", {
+        default_arc: $("#set-arc").value,
+        mixing_style: $("#set-style").value,
+        mp3_quality: $("#set-mp3q").value,
+      });
+      toast("Preferences saved.", true);
+    } catch (e) { toast(e.message); }
+  },
+  async "toggle-debug"(el) {
+    try {
+      state.profile = await api("profile", { debug_mode: !!el.checked });
+      cfgUi.diag = state.profile.debug_mode ? await api("debug").catch(() => null) : null;
+      toast(state.profile.debug_mode ? "Detailed debug mode enabled." : "Debug mode off.", true);
+      render();
+    } catch (e) { toast(e.message); }
+  },
+  async "refresh-diag"() { cfgUi.diag = await api("debug").catch(() => null); render(); },
+  async "copy-log"() {
+    const txt = cfgUi.diag?.log_tail || "";
+    if (!txt) return toast("Debug log is empty.");
+    try { await navigator.clipboard.writeText(txt); toast("Debug log copied.", true); }
+    catch (e) { toast("Select and copy the log text manually."); }
+  },
+  async "clear-log"() {
+    await api("debug/clear-log", {});
+    cfgUi.diag = await api("debug").catch(() => null);
+    toast("Debug log cleared.", true);
+    render();
+  },
+  async "clear-cache"() {
+    try {
+      const r = await api("cache/clear", {});
+      drops.catalog = null;
+      cfgUi.diag = state.profile.debug_mode ? await api("debug").catch(() => null) : null;
+      toast(`Cleared ${r.removed} cached file${r.removed === 1 ? "" : "s"}.`, true);
+      render();
+    } catch (e) { toast(e.message); }
+  },
+  "ask-reset"() { cfgUi.resetConfirm = true; render(); },
+  "cancel-reset"() { cfgUi.resetConfirm = false; render(); },
+  async "confirm-reset"() {
+    try {
+      const r = await api("app/reset", {});
+      state.profile = r.profile;
+      ss.phase = "pick"; ss.view = null; ss.folder = "";
+      drops.catalog = null; drops.activeId = null; drops.dest = "";
+      cfgUi.resetConfirm = false; cfgUi.diag = null; cfgUi.tab = "simple";
+      toast("App reset to defaults.", true);
+      location.hash = "#/welcome";
+    } catch (e) { toast(e.message); }
+  },
+
   up: (el) => { const n = +el.dataset.pos; if (n > 1) edit("move", [n, n - 1]); },
   down: (el) => { const n = +el.dataset.pos; if (n < ss.view.rows.length) edit("move", [n, n + 1]); },
   remove: (el) => edit("remove", [+el.dataset.pos]),

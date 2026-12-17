@@ -8,7 +8,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from .. import platforms
+from .. import config, debug, platforms
 
 DATA_FILE = Path(__file__).resolve().parent.parent / "data" / "drops.json"
 CACHE_FILE = platforms.cache_dir() / "drops_cache.json"
@@ -165,7 +165,9 @@ def _manifest_path(out_dir):
 
 def list_downloaded(channel_id, dest_dir=""):
     ch = get_channel(channel_id)
-    out_dir = Path(dest_dir).expanduser() if dest_dir else (platforms.music_dir() / "JogWheel Drops" / _safe_filename(ch["name"]))
+    cfg = config.load()
+    base_dir = dest_dir or cfg.get("drops_folder") or ""
+    out_dir = (Path(base_dir).expanduser() / _safe_filename(ch["name"])) if base_dir else (platforms.music_dir() / "JogWheel Drops" / _safe_filename(ch["name"]))
     mp = _manifest_path(out_dir)
     if not mp.is_file():
         return []
@@ -246,6 +248,7 @@ def download_track(job, channel_id, video_id, dest_dir):
             info = ydl.extract_info(watch_url, download=True)
             raw_file = Path(ydl.prepare_filename(info))
     except Exception as e:
+        debug.log("drops", f"Download failed for {video_id}", e)
         raise ValueError(str(e)[:180] or "Download failed.")
 
     if not raw_file.is_file():
@@ -263,7 +266,7 @@ def download_track(job, channel_id, video_id, dest_dir):
         try:
             cmd = [
                 "ffmpeg", "-y", "-i", str(raw_file),
-                "-vn", "-codec:a", "libmp3lame", "-q:a", "0",
+                "-vn", "-codec:a", "libmp3lame", "-q:a", str(cfg.get("mp3_quality") or "0"),
                 "-metadata", f"title={track['title']}",
                 "-metadata", f"artist={ch['name']}",
                 str(mp3_file),

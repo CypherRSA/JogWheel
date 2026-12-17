@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
-from . import config, exporters, jobs, platforms, updater, version
+from . import config, debug, exporters, jobs, platforms, updater, version
 from .core import analysis, drops, ordering
 
 UI_DIR = Path(__file__).parent / "ui"
@@ -107,15 +107,23 @@ def _analyse_job(job, folder):
 
     job.detail = {"stage": "ordering", "count": len(tracks)}
     job.update(0, 1, "Finding the best order")
+    cfg = config.load()
+    arc = cfg.get("default_arc") if cfg.get("default_arc") in ("up", "down", "mountain") else "up"
+    style = cfg.get("mixing_style", "auto")
     settings, why = ordering.auto_settings(tracks)
+    if style == "strict":
+        settings = ordering.Settings(max_shift=3.5, key_weight=1.3)
+        why = "Strict harmonic & tempo mode (from Settings)."
+    elif style == "flexible":
+        settings = ordering.Settings(max_shift=8.0, key_weight=0.5)
+        why = "Flexible BPM mode (from Settings)."
     seq, aside = ordering.auto_build(
-        tracks, "up", settings, check=job.check,
+        tracks, arc, settings, check=job.check,
         progress=lambda d, t: job.update(d, t, "Finding the best order"))
     with LOCK:
         S.tracks, S.seq, S.aside, S.skipped = tracks, seq, aside, skipped
-        S.arc, S.settings, S.folder = "up", settings, folder
+        S.arc, S.settings, S.folder = arc, settings, folder
         S.notes = [n_ for n_ in (why, ordering.tempo_note(tracks, settings)) if n_]
-    cfg = config.load()
     cfg["last_folder"] = folder
     config.save(cfg)
     return S.view()
@@ -267,6 +275,7 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, IndexError, KeyError) as e:
             self._send(400, {"error": str(e) if isinstance(e, ValueError) else "Bad request"})
         except Exception as e:
+            debug.log("api", f"{method} /api/{route} failed", e)
             self._send(500, {"error": f"Something went wrong: {e.__class__.__name__}"})
 
     def _api(self, method, route, q, body):
@@ -275,9 +284,36 @@ class Handler(BaseHTTPRequestHandler):
         if route == "profile" and method == "POST":
             cfg = config.load()
             for k in ("dj_name", "city", "country"):
-                cfg[k] = str(body.get(k, cfg[k])).strip()[:80]
+                if k in body:
+                    cfg[k] = str(body.get(k, cfg[k])).strip()[:80]
+            for k in ("last_folder", "drops_folder"):
+                if k in body:
+                    cfg[k] = str(body.get(k, "")).strip()[:260]
+            if body.get("default_arc") in ("up", "down", "mountain"):
+                cfg["default_arc"] = body["default_arc"]
+            if body.get("mixing_style") in ("auto", "strict", "flexible"):
+                cfg["mixing_style"] = body["mixing_style"]
+            if str(body.get("mp3_quality", "")) in ("0", "2"):
+                cfg["mp3_quality"] = str(body["mp3_quality"])
+            if "debug_mode" in body:
+                cfg["debug_mode"] = bool(body["debug_mode"])
+                if cfg["debug_mode"]:
+                    debug.log("settings", "Detailed debug mode enabled")
             cfg["onboarded"] = True
             return config.save(cfg)
+        if route == "debug":
+            return debug.diagnostics()
+        if route == "debug/clear-log" and method == "POST":
+            if debug.LOG_FILE.is_file():
+                debug.LOG_FILE.unlink()
+            return {"ok": True}
+        if route == "cache/clear" and method == "POST":
+            return debug.clear_cache()
+        if route == "app/reset" and method == "POST":
+            with LOCK:
+                S.tracks, S.seq, S.aside, S.skipped = [], [], [], []
+                S.notes, S.folder = [], ""
+            return debug.reset_app()
         if route == "fs":
             return _list_dir(q.get("path", ""))
         if route == "drives":
