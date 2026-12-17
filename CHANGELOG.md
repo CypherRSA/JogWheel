@@ -17,6 +17,10 @@
 - Cancel button. Tracks analysed so far are kept, so the next run picks up where it stopped.
 - A page reload during analysis picks the running job back up.
 
+### Find music
+- Added a curated, permission-based Channels section (`Jaiv'Arena` and `Audio Collective Network`) with channel logos, instant catalog search, parallel MP3 downloads with overall and per-track progress, and already-downloaded tracking.
+- Redesigned Find music stores, pools, and channels into responsive cards.
+
 ### Tests
 - Tests for signing (RFC 8032 vectors), every update failure case, launcher rollback, job cancellation and large sets.
 
