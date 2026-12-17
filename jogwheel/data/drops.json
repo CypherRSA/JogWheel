@@ -1,0 +1,19 @@
+{
+  "note": "Curated platforms and creators sharing Amapiano exclusives directly with DJs.",
+  "channels": [
+    {
+      "id": "jaivarena",
+      "name": "Jaiv'Arena",
+      "handle": "@JaivArena",
+      "url": "https://www.youtube.com/@JaivArena",
+      "blurb": "Independent music archive and platform dedicated to Amapiano sound design, underground boots, and unreleased mixes."
+    },
+    {
+      "id": "audiocnk",
+      "name": "Audio Collective Network",
+      "handle": "@AudioCNK",
+      "url": "https://www.youtube.com/@AudioCNK",
+      "blurb": "Amapiano discovery hub featuring locked tunes, Sgidongo and private-school exclusives, and unreleased producer cuts."
+    }
+  ]
+}

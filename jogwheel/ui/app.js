@@ -26,11 +26,13 @@ async function poll(id, onTick) {
   }
 }
 let toastTimer;
-function toast(msg) {
+function toast(msg, ok = false) {
   const t = $("#toast");
   t.textContent = msg;
+  t.style.borderColor = ok ? "var(--lagoon)" : "";
+  t.style.background = ok ? "#0D2B2A" : "";
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (t.textContent = ""), 4500);
+  toastTimer = setTimeout(() => { t.textContent = ""; t.style.borderColor = ""; t.style.background = ""; }, 4500);
 }
 const fmtBytes = (b) => (b > 2 ** 30 ? (b / 2 ** 30).toFixed(1) + " GB" : Math.round(b / 2 ** 20) + " MB");
 
@@ -39,6 +41,7 @@ let state = null;
 const ss = { phase: "pick", folder: "", view: null, progress: null, drives: null,
   exp: { format: "m3u8", destPick: "", dest: "", copy: true, name: "", busy: false, progress: null, result: null } };
 const find = { q: "", data: null };
+const drops = { registry: null, activeId: null, catalog: null, loading: false, filter: "", dest: "", jobs: {}, downloaded: new Set() };
 let updateChecked = false;
 
 /* ------------------------------------------------------------ pieces */
@@ -179,19 +182,165 @@ async function loadDrives() {
   if (!ss.exp.name) ss.exp.name = `${state.profile.dj_name || "My"} set ${state.today}`;
 }
 
-/* ---- Find music */
+/* ---- Find music & Artist drops */
 function searchHref(src, q) { return q && src.search ? src.search.replace("{q}", encodeURIComponent(q)) : src.url; }
+const fmtDur = (sec) => {
+  if (!sec || isNaN(sec)) return "";
+  const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
+  return `${m}:${String(s).padStart(2, "0")}`;
+};
+
+function dropActHtml(vid) {
+  const j = drops.jobs[vid];
+  if (j && j.status === "running") {
+    return `<div style="display:inline-flex;align-items:center;gap:8px;min-width:140px">
+      <div class="bar" style="width:84px;margin:0"><i style="width:${j.pct}%"></i></div>
+      <span class="fine">${j.pct}%</span>
+    </div>`;
+  }
+  if (drops.downloaded.has(vid)) {
+    return `<span class="tag" style="color:var(--lagoon);border-color:var(--lagoon)">Downloaded</span> <button class="btn ghost small" data-act="drop-dl" data-vid="${esc(vid)}" title="Download again">↻</button>`;
+  }
+  return `<button class="btn small" data-act="drop-dl" data-vid="${esc(vid)}">Download MP3</button>`;
+}
+function dropRowsHtml(shown) {
+  return shown.map((t) => `<tr>
+    <td class="title"><b>${esc(t.title)}</b></td>
+    <td class="num muted">${fmtDur(t.duration)}</td>
+    <td class="acts" id="dact-${esc(t.id)}">${dropActHtml(t.id)}</td>
+  </tr>`).join("");
+}
+function updateDropProgressUI(vid) {
+  if (vid) {
+    const cell = document.getElementById("dact-" + vid);
+    if (cell) cell.innerHTML = dropActHtml(vid);
+  }
+  const active = Object.values(drops.jobs).filter((j) => j.status === "running");
+  const wrap = $("#dl-overall");
+  if (!wrap) return;
+  if (!active.length) {
+    wrap.style.display = "none";
+    return;
+  }
+  const avg = Math.round(active.reduce((s, j) => s + j.pct, 0) / active.length);
+  wrap.style.display = "grid";
+  const bar = $("#dlbar"), msg = $("#dlmsg");
+  if (bar) bar.style.width = Math.max(8, avg) + "%";
+  if (msg) msg.textContent = active.length === 1
+    ? `${active[0].msg} (${avg}%)`
+    : `Downloading ${active.length} tracks (${avg}% overall)`;
+}
 async function pageFind() {
   if (!find.data) find.data = await api("sources");
+  if (!drops.registry) drops.registry = await api("drops").catch(() => ({ note: "", channels: [] }));
+
+  if (drops.activeId) {
+    const ch = drops.registry.channels.find((c) => c.id === drops.activeId);
+    if (!ch) { drops.activeId = null; return pageFind(); }
+    const cat = drops.catalog;
+    const q = drops.filter.trim().toLowerCase();
+    const list = cat ? cat.tracks.filter((t) => !q || t.title.toLowerCase().includes(q)) : [];
+    const shown = list.slice(0, 150);
+
+    return `<header><button class="btn ghost small" data-act="drop-back">← Back to Find music</button></header>
+      <section class="hero" style="align-items:center">
+        <div style="display:flex;gap:16px;align-items:center">
+          ${cat?.avatar ? `<img src="${esc(cat.avatar)}" alt="${esc(ch.name)}" style="width:72px;height:72px;border-radius:50%;object-fit:cover;border:2px solid var(--amber)">` : ""}
+          <div>
+            <h1>${esc(ch.name)}</h1>
+            ${ch.handle ? `<p class="fine">${esc(ch.handle)}</p>` : ""}
+            <p class="muted" style="margin-top:6px">${esc(ch.blurb || "")}</p>
+          </div>
+        </div>
+        <div><button class="btn ghost small" data-act="drop-refresh" ${drops.loading ? "disabled" : ""}>${drops.loading ? "Loading…" : "Refresh catalog"}</button></div>
+      </section>
+      <div id="dl-overall" class="working" style="display:none;padding:12px 0"><div class="bar"><i id="dlbar" style="width:10%"></i></div><p id="dlmsg" class="fine"></p></div>
+      ${drops.loading && !cat ? `<p class="muted">Loading uploads from ${esc(ch.name)}… (first load can take ~20s for big catalogs)</p>` : `
+      <div class="summary">
+        <label class="field" style="flex:1;max-width:420px"><span>Filter ${cat ? cat.count : 0} uploads</span>
+          <input type="text" data-bind="drops.filter" value="${esc(drops.filter)}" placeholder="Type track title or remix…" autocomplete="off"></label>
+        <div class="pathrow"><input type="text" data-bind="drops.dest" value="${esc(drops.dest)}" placeholder="Default: ~/Music/JogWheel Drops/${esc(ch.name)}" aria-label="Save folder">
+          <button class="btn ghost small" data-act="drop-browse">Save folder</button></div>
+      </div>
+      <div class="tablewrap"><table><thead><tr><th>Track</th><th>Length</th><th></th></tr></thead>
+        <tbody id="drop-rows">${dropRowsHtml(shown)}</tbody></table></div>
+      <p class="fine" id="drop-more">${list.length > 150 ? `Showing first 150 of ${list.length} matching tracks. Use the filter above to narrow down.` : ""}</p>`}`;
+  }
+
   const d = find.data;
-  return `<header><h1>Find music</h1><p class="muted" style="margin-top:8px">Buy it, get it free from the artist, or join a pool. All legal, all in one place.</p></header>
-    <label class="field" style="max-width:520px"><span>Track or artist</span><input type="text" data-bind="find.q" value="${esc(find.q)}" placeholder="Search the stores below" autocomplete="off"></label>
-    ${d.groups.map((g) => `<section class="group"><h2>${esc(g.title)}</h2><p class="muted">${esc(g.blurb)}</p>
-      ${g.sources.map((s) => `<div class="src"><div><h3>${esc(s.name)}</h3><p>${esc(s.blurb)}</p></div>
-        <div class="links">${s.search ? `<a class="btn small" data-search="${esc(s.search)}" data-url="${esc(s.url)}" href="${esc(searchHref(s, find.q))}" target="_blank" rel="noopener">Search</a>` : ""}
-        <a class="btn ghost small" href="${esc(s.url)}" target="_blank" rel="noopener">Open site</a></div></div>`).join("")}</section>`).join("")}
+  const channels = drops.registry.channels || [];
+  const findCss = `<style>
+    .fm-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:14px;margin-top:14px}
+    .fm-card{background:#0D2230;border:1px solid #1D4155;border-radius:14px;padding:16px 18px;display:flex;flex-direction:column;justify-content:space-between;gap:14px;transition:border-color .15s,transform .15s}
+    .fm-card:hover{border-color:#2B5166;transform:translateY(-1px)}
+    .fm-card.drop{border-color:rgba(245,182,58,.35);background:linear-gradient(160deg,#10293A 0%,#0B1D29 100%)}
+    .fm-card.drop:hover{border-color:var(--amber)}
+    .fm-ch-head{display:flex;align-items:center;gap:12px}
+    .fm-av{width:48px;height:48px;border-radius:50%;object-fit:cover;border:2px solid var(--amber);flex-shrink:0}
+    .fm-av-fb{width:48px;height:48px;border-radius:50%;background:#132E3E;border:2px solid var(--amber);display:grid;place-items:center;font-weight:700;color:var(--amber);flex-shrink:0}
+    .fm-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:2px}
+    .fm-card h3{margin:0;font-size:1.05rem}
+    .fm-card p{margin:0;color:var(--muted,#9BB3C1);font-size:.9rem;line-height:1.45}
+    .fm-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:4px}
+    .fm-searchbar{background:#0D2230;border:1px solid #1D4155;border-radius:14px;padding:14px 16px;margin-top:8px}
+  </style>`;
+
+  return `${findCss}<header><h1>Find music</h1><p class="muted" style="margin-top:8px">Buy it, get it free from the artist, or join a pool. All legal, all in one place.</p></header>
+    ${channels.length ? `<section class="group">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+        <div><h2 style="margin:0">Channels</h2><p class="muted" style="margin-top:4px">${esc(drops.registry.note || "Curated platforms and creators sharing exclusives directly with DJs.")}</p></div>
+        <span class="tag" style="color:var(--amber);border-color:rgba(245,182,58,.4)">Direct MP3 drops</span>
+      </div>
+      <div class="fm-grid">${channels.map((ch) => `<article class="fm-card drop">
+        <div>
+          <div class="fm-ch-head">
+            ${ch.avatar
+              ? `<img class="fm-av" src="${esc(ch.avatar)}" alt="${esc(ch.name)}">`
+              : `<div class="fm-av-fb">${esc(ch.name.slice(0, 2).toUpperCase())}</div>`}
+            <div>
+              <h3>${esc(ch.name)}</h3>
+              <div class="fm-meta">
+                ${ch.handle ? `<span class="fine">${esc(ch.handle)}</span>` : ""}
+                ${ch.count ? `<span class="tag">${ch.count} tracks</span>` : ""}
+              </div>
+            </div>
+          </div>
+          <p style="margin-top:10px">${esc(ch.blurb || "")}</p>
+        </div>
+        <div class="fm-foot">
+          <span class="fine">320 kbps MP3</span>
+          <button class="btn small" data-act="drop-open" data-cid="${esc(ch.id)}">Open catalog →</button>
+        </div>
+      </article>`).join("")}</div>
+    </section>` : ""}
+
+    <div class="fm-searchbar">
+      <label class="field" style="max-width:100%"><span>Search across stores</span>
+        <input type="text" data-bind="find.q" value="${esc(find.q)}" placeholder="Type a track title or artist name to search Bandcamp, Beatport, Traxsource…" autocomplete="off"></label>
+    </div>
+
+    ${d.groups.map((g) => `<section class="group">
+      <h2>${esc(g.title)}</h2><p class="muted">${esc(g.blurb)}</p>
+      <div class="fm-grid">${g.sources.map((s) => `<article class="fm-card">
+        <div><h3>${esc(s.name)}</h3><p style="margin-top:6px">${esc(s.blurb)}</p></div>
+        <div class="links" style="margin-top:2px">
+          ${s.search ? `<a class="btn small" data-search="${esc(s.search)}" data-url="${esc(s.url)}" href="${esc(searchHref(s, find.q))}" target="_blank" rel="noopener">Search</a>` : ""}
+          <a class="btn ghost small" href="${esc(s.url)}" target="_blank" rel="noopener">Open site</a>
+        </div>
+      </article>`).join("")}</div>
+    </section>`).join("")}
+
     <section class="group"><h2>Getting exclusives</h2><p class="muted">Exclusives come from relationships, not a download button.</p>
-      ${d.exclusives.map((x) => `<div class="src"><div><h3>${esc(x.title)}</h3><p>${esc(x.text)}</p></div>${x.status === "planned" ? '<span class="tag">Planned</span>' : ""}</div>`).join("")}</section>
+      <div class="fm-grid">${d.exclusives.map((x) => `<article class="fm-card">
+        <div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+            <h3>${esc(x.title)}</h3>
+            ${x.status === "planned" ? '<span class="tag">Planned</span>' : ""}
+          </div>
+          <p style="margin-top:6px">${esc(x.text)}</p>
+        </div>
+      </article>`).join("")}</div>
+    </section>
     <p class="fine">${esc(d.licence_note)} JogWheel isn't affiliated with these services.</p>`;
 }
 
@@ -255,6 +404,62 @@ const actions = {
   arc: (el) => edit("arc", [el.dataset.arc]),
   auto: () => edit("auto", []),
   newset: () => { ss.phase = "pick"; ss.view = null; ss.exp.result = null; render(); },
+  async "drop-open"(el) {
+    drops.activeId = el.dataset.cid;
+    drops.catalog = null;
+    drops.filter = "";
+    drops.loading = true;
+    render();
+    try {
+      const [cat, dlInfo] = await Promise.all([
+        api("drops/channel?id=" + encodeURIComponent(drops.activeId)),
+        api("drops/downloaded?id=" + encodeURIComponent(drops.activeId) + "&dest=" + encodeURIComponent(drops.dest)).catch(() => ({ downloaded: [] })),
+      ]);
+      drops.catalog = cat;
+      drops.downloaded = new Set(dlInfo.downloaded || []);
+    } catch (e) { toast(e.message); }
+    drops.loading = false;
+    render();
+  },
+  "drop-back"() { drops.activeId = null; drops.catalog = null; render(); },
+  async "drop-refresh"() {
+    if (!drops.activeId) return;
+    drops.loading = true; render();
+    try {
+      drops.catalog = await api("drops/channel?id=" + encodeURIComponent(drops.activeId) + "&refresh=1");
+      toast("Catalog updated.");
+    } catch (e) { toast(e.message); }
+    drops.loading = false; render();
+  },
+  "drop-browse"() {
+    folderPicker(drops.dest, async (p) => {
+      drops.dest = p;
+      const dlInfo = await api("drops/downloaded?id=" + encodeURIComponent(drops.activeId) + "&dest=" + encodeURIComponent(drops.dest)).catch(() => ({ downloaded: [] }));
+      drops.downloaded = new Set(dlInfo.downloaded || []);
+      render();
+    });
+  },
+  async "drop-dl"(el) {
+    const vid = el.dataset.vid;
+    if (drops.jobs[vid]?.status === "running") return;
+    drops.jobs[vid] = { status: "running", pct: 5, msg: "Starting…" };
+    updateDropProgressUI(vid);
+    try {
+      const { job } = await api("drops/download", { channel_id: drops.activeId, video_id: vid, dest: drops.dest });
+      const res = await poll(job, (j) => {
+        const pct = j.total ? Math.round((100 * j.done) / j.total) : 10;
+        drops.jobs[vid] = { status: "running", pct, msg: j.message || "Downloading…" };
+        updateDropProgressUI(vid);
+      });
+      drops.jobs[vid] = { status: "done", pct: 100, msg: "Saved" };
+      drops.downloaded.add(vid);
+      toast(`Saved "${res.title}" to ${res.folder}`, true);
+    } catch (e) {
+      delete drops.jobs[vid];
+      toast(e.message);
+    }
+    updateDropProgressUI(vid);
+  },
   async "refresh-drives"() { await loadDrives(); refreshExport(); },
   async export() {
     const e = ss.exp;
@@ -308,6 +513,16 @@ function bindValue(el) {
     if (key === "destPick" && val !== "other") ss.exp.dest = val;
     if (key === "destPick" && val === "other") ss.exp.dest = "";
   } else if (root === "ss") ss[key] = val;
+  else if (root === "drops") {
+    drops[key] = val;
+    if (key === "filter" && drops.catalog) {
+      const q = val.trim().toLowerCase();
+      const list = drops.catalog.tracks.filter((t) => !q || t.title.toLowerCase().includes(q));
+      const tbody = $("#drop-rows"), more = $("#drop-more");
+      if (tbody) tbody.innerHTML = dropRowsHtml(list.slice(0, 150));
+      if (more) more.textContent = list.length > 150 ? `Showing first 150 of ${list.length} matching tracks. Use the filter above to narrow down.` : "";
+    }
+  }
   else if (root === "find") {
     find.q = val;
     document.querySelectorAll("a[data-search]").forEach((a) => {
