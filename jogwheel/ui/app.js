@@ -182,11 +182,6 @@ async function loadDrives() {
 
 /* ---- Find music & Artist drops */
 function searchHref(src, q) { return q && src.search ? src.search.replace("{q}", encodeURIComponent(q)) : src.url; }
-const fmtDur = (sec) => {
-  if (!sec || isNaN(sec)) return "";
-  const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
-  return `${m}:${String(s).padStart(2, "0")}`;
-};
 
 function dropActHtml(vid) {
   const j = drops.jobs[vid];
