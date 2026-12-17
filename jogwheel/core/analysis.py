@@ -232,3 +232,50 @@ def collect(paths):
         elif p.is_file() and p.suffix.lower() in AUDIO_EXT:
             files.append(p)
     return files
+
+
+def write_tags(path, key=None, bpm=None):
+    """Write detected key and/or BPM back into the audio file's metadata tags."""
+    import mutagen
+    from mutagen.id3 import ID3, TKEY, TBPM, ID3NoHeaderError
+    from mutagen.mp4 import MP4, MP4FreeForm
+
+    p = Path(path)
+    if not p.is_file():
+        raise ValueError("Audio file no longer exists on disk.")
+    ext = p.suffix.lower()
+    bpm_int = str(int(round(float(bpm)))) if bpm else None
+    key_str = str(key).strip() if key else None
+
+    if ext in (".mp3", ".aiff", ".aif"):
+        try:
+            tags = ID3(str(p))
+        except ID3NoHeaderError:
+            tags = ID3()
+        if key_str:
+            tags.delall("TKEY")
+            tags.add(TKEY(encoding=3, text=key_str))
+        if bpm_int:
+            tags.delall("TBPM")
+            tags.add(TBPM(encoding=3, text=bpm_int))
+        tags.save(str(p))
+    elif ext in (".m4a", ".aac", ".mp4"):
+        audio = MP4(str(p))
+        if audio.tags is None:
+            audio.add_tags()
+        if key_str:
+            audio.tags["----:com.apple.iTunes:initialkey"] = [MP4FreeForm(key_str.encode("utf-8"))]
+        if bpm_int:
+            audio.tags["tmpo"] = [int(bpm_int)]
+        audio.save()
+    else:
+        audio = mutagen.File(str(p))
+        if audio is None:
+            raise ValueError(f"Writing tags isn't supported for {ext} files.")
+        if audio.tags is None:
+            audio.add_tags()
+        if key_str:
+            audio.tags["initialkey"] = [key_str]
+        if bpm_int:
+            audio.tags["bpm"] = [bpm_int]
+        audio.save()

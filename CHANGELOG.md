@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.0
+
+### SetSorter Pro & Audio Preview
+- Pinned anchor tracks: lock key tracks into specific set positions so automatic re-ordering routes around them.
+- Save detected Key and BPM tags directly back into your MP3, M4A, FLAC, OGG, or AIFF file metadata.
+- Custom JogWheel deck preview player with a spinning platter, animated equalizer bars, scrub bar, and HTTP byte-range streaming.
+
+### Library
+- New **Library** page with **Saved sets** (save, reload, or delete ordered sets) and **My tracks** (search previously analysed tracks and build new sets directly).
+
+### Interface & Settings
+- Auto-hiding icon sidebar with hover reveal, pin toggle, and crisp SVG icons across all screens.
+- Unified dark-card layout and centered page framing across Home, SetSorter, Library, Music log, Find music, and Settings.
+- Simple and Advanced Settings modes with Detailed debug diagnostics and one-click app reset.
+
 ## 0.2.0
 
 ### Safer updates

@@ -51,12 +51,113 @@ ${[89, 81, 73, 65, 57, 49].map((r) => `<circle cx="100" cy="100" r="${r}" fill="
 <circle cx="100" cy="100" r="5" fill="#0D2230"/><circle cx="100" cy="16" r="5.5" fill="#F5B63A"/></g></svg>`;
 const brandMark = `<svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="96" fill="#0A1A25" stroke="#2B5166" stroke-width="6"/><circle cx="100" cy="100" r="46" fill="#F5B63A"/><circle cx="100" cy="100" r="9" fill="#0D2230"/><circle cx="100" cy="22" r="11" fill="#F5B63A"/></svg>`;
 
-const NAV = [["home", "Home"], ["setsorter", "SetSorter"], ["musiclog", "Music log", "Soon"], ["find", "Find music"], ["settings", "Settings"]];
+const ICONS = {
+  home: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/><path d="M9.5 20v-6h5v6"/></svg>`,
+  setsorter: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="14" y2="6"/><line x1="4" y1="12" x2="11" y2="12"/><line x1="4" y1="18" x2="14" y2="18"/><polyline points="16 9 19 6 22 9"/><line x1="19" y1="6" x2="19" y2="18"/></svg>`,
+  library: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M12 3a9 9 0 0 1 6.36 2.64"/></svg>`,
+  musiclog: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="12" y2="16"/></svg>`,
+  find: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/><path d="M9 12V8.5l4-1V11"/></svg>`,
+  settings: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><circle cx="9" cy="7" r="2.5" fill="var(--deep)"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="15" cy="17" r="2.5" fill="var(--deep)"/></svg>`,
+  pin: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>`,
+  folder: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`,
+  play: `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>`,
+  download: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><polyline points="7 11 12 16 17 11"/><path d="M5 20h14"/></svg>`
+};
+const ico = (name, size = 18) => `<span class="jw-ico" style="width:${size}px;height:${size}px">${ICONS[name] || ""}</span>`;
+let railPinned = localStorage.getItem("jw_rail_pinned") === "1";
+
+const NAV = [["home", "Home"], ["setsorter", "SetSorter"], ["library", "Library"], ["musiclog", "Music log", "Soon"], ["find", "Find music"], ["settings", "Settings"]];
+const lib = { tab: "sets", sets: null, tracks: null, q: "", picked: new Set() };
+const player = { path: "", title: "" };
+const SHARED_CSS = `<style>
+  .jw-ico{display:inline-flex;align-items:center;justify-content:center;color:var(--amber);flex-shrink:0}
+  .jw-ico svg{width:100%;height:100%}
+  .jw-title-ico{display:inline-flex;align-items:center;gap:10px}
+  .jw-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:14px;margin-top:14px}
+  .jw-card{background:#0D2230;border:1px solid #1D4155;border-radius:14px;padding:18px 20px;display:flex;flex-direction:column;justify-content:space-between;gap:12px;transition:border-color .15s,transform .15s;text-decoration:none;color:inherit}
+  .jw-card:hover{border-color:#2B5166;transform:translateY(-1px)}
+  .jw-card.accent{border-color:rgba(245,182,58,.35);background:linear-gradient(160deg,#10293A 0%,#0B1D29 100%)}
+  .jw-card.accent:hover{border-color:var(--amber)}
+  .jw-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .jw-head h2,.jw-head h3{margin:0}
+  .jw-bar{background:#0D2230;border:1px solid #1D4155;border-radius:14px;padding:14px 16px;margin-top:12px}
+  .jw-deck{background:linear-gradient(160deg,#112B3D 0%,#091822 100%);border:1px solid rgba(245,182,58,.45);border-radius:16px;padding:14px 18px;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:16px;margin:14px 0;box-shadow:0 12px 28px rgba(4,12,18,.4)}
+  .jw-platter{width:52px;height:52px;position:relative;flex-shrink:0}
+  .jw-platter svg{width:52px;height:52px;display:block}
+  .jw-platter.spin svg{animation:jwSpin 2.6s linear infinite}
+  @keyframes jwSpin{to{transform:rotate(360deg)}}
+  .jw-eq{display:inline-flex;align-items:flex-end;gap:2.5px;height:14px;margin-left:8px;vertical-align:middle}
+  .jw-eq i{display:block;width:3px;height:4px;background:var(--amber);border-radius:2px;transition:height .15s}
+  .jw-deck.playing .jw-eq i:nth-child(1){animation:jwEq .55s ease-in-out infinite alternate}
+  .jw-deck.playing .jw-eq i:nth-child(2){animation:jwEq .42s ease-in-out .15s infinite alternate}
+  .jw-deck.playing .jw-eq i:nth-child(3){animation:jwEq .62s ease-in-out .05s infinite alternate}
+  .jw-deck.playing .jw-eq i:nth-child(4){animation:jwEq .48s ease-in-out .22s infinite alternate}
+  @keyframes jwEq{from{height:3px}to{height:14px}}
+  .jw-scrub{width:100%;height:7px;background:#08141D;border:1px solid #1D4155;border-radius:99px;cursor:pointer;position:relative;overflow:hidden;margin-top:8px}
+  .jw-scrub-fill{height:100%;width:0%;background:linear-gradient(90deg,#D99824,#F5B63A);border-radius:99px;pointer-events:none}
+  .jw-deck-meta{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:12px;color:var(--mist);margin-top:5px}
+  .jw-deck-btns{display:flex;align-items:center;gap:8px}
+  @media(max-width:640px){.jw-deck{grid-template-columns:1fr;gap:12px}}
+</style>`;
+const fmtTime = (sec) => {
+  if (!Number.isFinite(sec) || sec < 0) return "00:00";
+  const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
+  return String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+};
+function playerHtml() {
+  if (!player.path) return "";
+  const src = `/api/audio?t=${encodeURIComponent(TOKEN)}&path=${encodeURIComponent(player.path)}`;
+  return `<div class="jw-deck playing" id="jw-deck">
+    <div class="jw-platter spin" id="jw-platter">${brandMark}</div>
+    <div style="min-width:0">
+      <div style="display:flex;align-items:center;gap:6px;min-width:0">
+        <b style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(player.title)}</b>
+        <span class="jw-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      </div>
+      <div class="jw-scrub" id="jw-scrub" role="slider" aria-label="Seek" tabindex="0"><div class="jw-scrub-fill" id="jw-scrub-fill"></div></div>
+      <div class="jw-deck-meta"><span class="num" id="jw-cur">00:00</span><span class="num" id="jw-dur">--:--</span></div>
+    </div>
+    <div class="jw-deck-btns">
+      <button class="btn small" type="button" data-act="toggle-audio" id="jw-playbtn">Pause</button>
+      <button class="btn ghost small" type="button" data-act="stop-preview">Close</button>
+    </div>
+    <audio id="jw-audio" preload="metadata" autoplay src="${src}"></audio>
+  </div>`;
+}
+function wireAudioDeck() {
+  const au = $("#jw-audio");
+  if (!au) return;
+  const deck = $("#jw-deck"), plat = $("#jw-platter"), fill = $("#jw-scrub-fill");
+  const cur = $("#jw-cur"), dur = $("#jw-dur"), btn = $("#jw-playbtn"), scrub = $("#jw-scrub");
+  const syncState = () => {
+    const on = !au.paused && !au.ended;
+    if (deck) deck.classList.toggle("playing", on);
+    if (plat) plat.classList.toggle("spin", on);
+    if (btn) btn.textContent = on ? "Pause" : "Play";
+  };
+  au.addEventListener("loadedmetadata", () => { if (dur) dur.textContent = fmtTime(au.duration); });
+  au.addEventListener("timeupdate", () => {
+    if (cur) cur.textContent = fmtTime(au.currentTime);
+    if (dur && Number.isFinite(au.duration)) dur.textContent = fmtTime(au.duration);
+    if (fill && au.duration > 0) fill.style.width = Math.min(100, (au.currentTime / au.duration) * 100) + "%";
+  });
+  au.addEventListener("play", syncState);
+  au.addEventListener("pause", syncState);
+  au.addEventListener("ended", syncState);
+  au.addEventListener("error", () => { toast("Could not play this audio file."); syncState(); });
+  if (scrub) {
+    scrub.addEventListener("click", (e) => {
+      if (!au.duration) return;
+      const r = scrub.getBoundingClientRect();
+      au.currentTime = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * au.duration;
+    });
+  }
+}
 function shell(active, inner) {
   const dj = state.profile.dj_name;
-  return `<div class="shell"><nav class="rail" aria-label="Main">
-    <div class="brand">${brandMark}<span>JogWheel</span></div>
-    ${NAV.map(([id, label, tag]) => `<a class="nav ${id === active ? "on" : ""}" href="#/${id}">${label}${tag ? `<span class="tag">${tag}</span>` : ""}</a>`).join("")}
+  return `${SHARED_CSS}<div class="shell ${railPinned ? "pinned" : ""}"><nav class="rail" aria-label="Main">
+    <div class="rail-top"><div class="brand">${brandMark}<span>JogWheel</span></div><button class="rail-pin" type="button" data-act="toggle-rail" title="${railPinned ? "Auto-hide sidebar" : "Pin sidebar open"}" aria-label="${railPinned ? "Auto-hide sidebar" : "Pin sidebar open"}">${ICONS.pin}</button></div>
+    ${NAV.map(([id, label, tag]) => `<a class="nav ${id === active ? "on" : ""}" href="#/${id}" title="${esc(label)}"><span class="nav-ico">${ICONS[id] || ""}</span><span class="nav-lbl">${label}</span>${tag ? `<span class="tag">${tag}</span>` : ""}</a>`).join("")}
     <div class="foot">${dj ? esc(dj) + "<br>" : ""}v${esc(state.version)}</div></nav>
     <main class="page">${inner}</main></div>`;
 }
@@ -86,21 +187,40 @@ async function pageHome() {
   const greet = h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
   const p = state.profile, where = [p.city, p.country].filter(Boolean).join(", ");
   return `<header><h1>${greet}${p.dj_name ? ", " + esc(p.dj_name) : ""}</h1>${where ? `<p class="muted" style="margin-top:8px">${esc(where)}</p>` : ""}</header>
-    <section class="hero"><div><h2>SetSorter</h2>
+    <section class="hero"><div><h2 class="jw-title-ico">${ico("setsorter", 22)}<span>SetSorter</span></h2>
       <p class="muted">Pick a folder of tracks. SetSorter orders them so keys, tempos and energy flow, sets aside anything that clashes, and exports the set to your USB.</p>
       <a class="btn" href="#/setsorter">Build a set</a></div>${wheel()}</section>
-    <section class="rows">
-      <a class="row" href="#/find"><div><h3>Find music</h3><p>Legal stores, free downloads, DJ pools, and how to get exclusives.</p></div></a>
-      <a class="row soon" href="#/musiclog"><div><h3>Music log</h3><p>Turn what you played into a gig report from your USB history.</p></div><span class="tag">Coming soon</span></a>
-      <a class="row" href="#/settings"><div><h3>Settings and updates</h3><p>Version ${esc(state.version)}</p></div>${state.update?.newer ? `<span class="tag amber">Update ${esc(state.update.latest)}</span>` : ""}</a>
-    </section>`;
+    <div class="jw-grid">
+      <a class="jw-card accent" href="#/find">
+        <div><div class="jw-head"><h3 class="jw-title-ico">${ico("find", 17)}<span>Find music</span></h3><span class="tag" style="color:var(--amber);border-color:rgba(245,182,58,.4)">Channels & Stores</span></div>
+        <p class="muted" style="margin-top:8px">Download exclusives from approved channels, or search Bandcamp, Beatport, Traxsource, and DJ pools.</p></div>
+        <span class="fine" style="color:var(--amber)">Browse music →</span>
+      </a>
+      <a class="jw-card" href="#/library">
+        <div><div class="jw-head"><h3 class="jw-title-ico">${ico("library", 17)}<span>Library</span></h3><span class="tag">Sets & Tracks</span></div>
+        <p class="muted" style="margin-top:8px">Reload saved sets, audition tracks in the browser, or build a new set from previously analysed music.</p></div>
+        <span class="fine">Open library →</span>
+      </a>
+      <a class="jw-card" href="#/musiclog">
+        <div><div class="jw-head"><h3 class="jw-title-ico">${ico("musiclog", 17)}<span>Music log</span></h3><span class="tag">Coming soon</span></div>
+        <p class="muted" style="margin-top:8px">Turn what you played into a gig report from your USB history.</p></div>
+        <span class="fine">Learn more →</span>
+      </a>
+      <a class="jw-card" href="#/settings">
+        <div><div class="jw-head"><h3 class="jw-title-ico">${ico("settings", 17)}<span>Settings & updates</span></h3>${state.update?.newer ? `<span class="tag amber">Update ${esc(state.update.latest)}</span>` : `<span class="tag">v${esc(state.version)}</span>`}</div>
+        <p class="muted" style="margin-top:8px">Manage your DJ profile, default folders, mixing preferences, and debug logs.</p></div>
+        <span class="fine">Configure →</span>
+      </a>
+    </div>`;
 }
 
 async function pageMusicLog() {
-  return `<header><h1>Music log</h1><p class="muted" style="margin-top:8px">Coming soon</p></header>
-    <p style="max-width:62ch">Plug in the USB you played from and JogWheel will read your play history from rekordbox and Engine DJ, let you confirm which tracks you played at each gig, and build a report you can keep or hand to a licensing body.</p>
-    <p class="fine">SetSorter is ready now. The music log is next.</p>
-    <a class="btn ghost" href="#/setsorter" style="justify-self:start">Go to SetSorter</a>`;
+  return `<header><h1>Music log</h1><p class="muted" style="margin-top:8px">USB play history and gig reports</p></header>
+    <div class="jw-card accent" style="margin-top:16px">
+      <div class="jw-head"><h2>Planned for an upcoming release</h2><span class="tag" style="color:var(--amber);border-color:rgba(245,182,58,.4)">Coming soon</span></div>
+      <p class="muted" style="margin:0;max-width:64ch">Plug in the USB you played from and JogWheel will read your play history from rekordbox and Engine DJ, let you confirm which tracks you played at each gig, and build a report you can keep or hand to a licensing body.</p>
+      <div><a class="btn" href="#/setsorter">Go to SetSorter</a></div>
+    </div>`;
 }
 
 /* ---- SetSorter */
@@ -114,10 +234,16 @@ async function pageSetsorter() {
   if (ss.phase === "result") return resultHtml();
   const folder = ss.folder || state.profile.last_folder || "";
   return `<header><h1>SetSorter</h1><p class="muted" style="margin-top:8px">Choose the folder with the tracks you want to play.</p></header>
-    <div class="steps"><div class="pathrow"><input type="text" id="folder" data-bind="ss.folder" value="${esc(folder)}" placeholder="/home/you/Music/Friday" aria-label="Track folder">
-      <button class="btn ghost" data-act="browse">Browse</button></div>
-      <div><button class="btn" data-act="analyse">Build my set</button></div>
-      <p class="fine">Key and BPM come from your file tags when they exist. Anything missing is worked out from the audio, which takes a while on older laptops the first time.</p></div>`;
+    <div class="jw-card accent" style="margin-top:16px">
+      <div class="jw-head"><h2>Select track folder</h2><span class="tag" style="color:var(--amber);border-color:rgba(245,182,58,.4)">Harmonic & BPM Engine</span></div>
+      <div class="pathrow"><input type="text" id="folder" data-bind="ss.folder" value="${esc(folder)}" placeholder="/home/you/Music/Friday" aria-label="Track folder">
+        <button class="btn ghost" data-act="browse">Browse</button></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        <button class="btn" data-act="analyse">Build my set</button>
+        <a class="btn ghost" href="#/library">Open saved set</a>
+      </div>
+      <p class="fine" style="margin:0">Key and BPM come from your file tags when they exist. Anything missing is worked out from the audio, which takes a while on older laptops the first time.</p>
+    </div>`;
 }
 
 const ARCS = [["up", "Low to high"], ["down", "High to low"], ["mountain", "Peak in the middle"]];
@@ -130,21 +256,27 @@ function rowHtml(r) {
     <td class="num">${key}</td><td class="num">${bpm}</td>
     <td class="num"><span class="ebar"><i style="width:${Math.round(r.energy * 100)}%"></i></span>${Math.round(1 + 9 * r.energy)}</td>
     <td class="${r.bad ? "flag" : "muted"}">${esc(r.note)}${r.bad && r.reasons.length ? `<small>${esc(r.reasons.join("; "))}</small>` : ""}</td>
-    <td class="acts"><button data-act="up" data-pos="${r.pos}" aria-label="Move ${esc(r.name)} up">▲</button><button data-act="down" data-pos="${r.pos}" aria-label="Move ${esc(r.name)} down">▼</button><button data-act="remove" data-pos="${r.pos}" aria-label="Remove ${esc(r.name)}">✕</button></td></tr>`;
+    <td class="acts"><button data-act="preview" data-path="${esc(r.path)}" data-title="${esc(r.name)}">${player.path === r.path ? "Stop" : "Play"}</button><button data-act="pin" data-pos="${r.pos}" style="${r.pinned ? "color:var(--amber);border-color:var(--amber)" : ""}">${r.pinned ? "Pinned" : "Pin"}</button>${(r.key_src === "detected" || r.bpm_src === "detected") ? `<button data-act="wtags" data-pos="${r.pos}">Save tags</button>` : ""}<button data-act="up" data-pos="${r.pos}">▲</button><button data-act="down" data-pos="${r.pos}">▼</button><button data-act="remove" data-pos="${r.pos}">✕</button></td></tr>`;
 }
 function resultHtml() {
   const v = ss.view;
   return `<header><h1>Your set</h1></header>
-    <div class="summary"><div class="seg" role="group" aria-label="Energy">${ARCS.map(([id, l]) => `<button class="${v.arc === id ? "on" : ""}" data-act="arc" data-arc="${id}">${l}</button>`).join("")}</div>
-      <div><button class="btn ghost small" data-act="auto">Re-order automatically</button> <button class="btn ghost small" data-act="newset">New set</button></div></div>
+    <div class="jw-bar" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+      <div class="seg" role="group" aria-label="Energy">${ARCS.map(([id, l]) => `<button class="${v.arc === id ? "on" : ""}" data-act="arc" data-arc="${id}">${l}</button>`).join("")}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn small" data-act="save-set">Save set</button> <button class="btn ghost small" data-act="auto">Re-order</button> <button class="btn ghost small" data-act="newset">New set</button></div>
+    </div>
+    ${playerHtml()}
     <div class="notes">${v.notes.map((n) => `<p>${esc(n)}</p>`).join("")}
       <p>${v.flagged ? `<b style="color:var(--coral)">${v.flagged} transition${v.flagged === 1 ? "" : "s"} to check by ear.</b>` : "No flagged transitions."}
       Drag rows or use the arrows to change the order. Dotted underline means estimated from audio.</p></div>
     <div class="tablewrap"><table><thead><tr><th></th><th>Track</th><th>Key</th><th>BPM</th><th>Energy</th><th>Transition from previous</th><th></th></tr></thead>
       <tbody>${v.rows.map(rowHtml).join("")}</tbody></table></div>
-    ${v.aside.length ? `<section class="aside"><h3>Set aside (${v.aside.length})</h3><p class="fine">These didn't mix cleanly, so they were left out rather than forced in.</p>
-      ${v.aside.map((a) => `<div class="item"><div><b>${esc(a.name)}</b> <span class="muted">${esc(a.key || "?")}, ${a.bpm ? Math.round(a.bpm) : "?"} BPM</span><small>${esc(a.reason)}</small></div>
-      <button class="btn ghost small" data-act="add" data-n="${a.n}">Add back</button></div>`).join("")}</section>` : ""}
+    ${v.aside.length ? `<section class="aside" style="margin-top:22px"><h3>Set aside (${v.aside.length})</h3><p class="fine">These didn't mix cleanly, so they were left out rather than forced in.</p>
+      <div class="jw-grid">${v.aside.map((a) => `<article class="jw-card">
+        <div><div class="jw-head"><b>${esc(a.name)}</b><span class="tag">${esc(a.key || "?")} · ${a.bpm ? Math.round(a.bpm) : "?"} BPM</span></div>
+        <p class="fine" style="margin-top:6px">${esc(a.reason)}</p></div>
+        <div class="links"><button class="btn ghost small" data-act="preview" data-path="${esc(a.path)}" data-title="${esc(a.name)}">${player.path === a.path ? "Stop" : "Play"}</button> <button class="btn small" data-act="add" data-n="${a.n}">Add back</button></div>
+      </article>`).join("")}</div></section>` : ""}
     ${v.skipped.length ? `<p class="fine">${v.skipped.length} file${v.skipped.length === 1 ? "" : "s"} couldn't be read: ${esc(v.skipped.map((s) => s.name).join(", "))}</p>` : ""}
     <section class="export" id="exportpanel">${exportHtml()}</section>`;
 }
@@ -337,6 +469,24 @@ async function pageFind() {
     <p class="fine">${esc(d.licence_note)} JogWheel isn't affiliated with these services.</p>`;
 }
 
+async function pageLibrary() {
+  if (lib.tab === "sets" && !lib.sets) lib.sets = (await api("library/sets").catch(() => ({ sets: [] }))).sets;
+  if (lib.tab === "tracks" && !lib.tracks) lib.tracks = (await api("library/tracks").catch(() => ({ tracks: [] }))).tracks;
+  const q = lib.q.trim().toLowerCase();
+  const tracks = (lib.tracks || []).filter((t) => !q || t.name.toLowerCase().includes(q) || (t.artist || "").toLowerCase().includes(q));
+  const setsHtml = (lib.sets || []).length ? `<div class="jw-grid">${(lib.sets || []).map((s) => `<article class="jw-card accent">
+    <div><div class="jw-head"><h3>${esc(s.name)}</h3><span class="tag">${s.count} tracks</span></div>
+    <p class="muted" style="margin-top:6px">${esc(s.arc)} energy arc${s.aside_count ? ` · ${s.aside_count} set aside` : ""}</p>
+    <p class="fine" style="margin-top:8px">${esc((s.preview || []).join(" · "))}</p></div>
+    <div class="links"><button class="btn small" data-act="lib-load" data-id="${esc(s.id)}">Open in SetSorter</button><button class="btn ghost small" data-act="lib-del" data-id="${esc(s.id)}">Delete</button></div>
+  </article>`).join("")}</div>` : `<div class="jw-card" style="margin-top:16px"><h3>No saved sets yet</h3><p class="muted">Build a set in SetSorter and click <b>Save set</b> to keep it here.</p><div><a class="btn" href="#/setsorter">Go to SetSorter</a></div></div>`;
+  const tracksHtml = `<div class="jw-bar" style="display:flex;justify-content:space-between;align-items:end;gap:12px;flex-wrap:wrap"><label class="field" style="flex:1;max-width:440px"><span>Filter ${tracks.length} analysed tracks</span><input type="text" data-bind="lib.q" value="${esc(lib.q)}" placeholder="Search title or artist…"></label><button class="btn small" data-act="lib-build" ${lib.picked.size < 2 ? "disabled" : ""}>Build set (${lib.picked.size})</button></div>
+    <div class="tablewrap" style="margin-top:14px"><table><thead><tr><th></th><th>Track</th><th>Key</th><th>BPM</th><th></th></tr></thead><tbody>${tracks.slice(0, 150).map((t) => `<tr><td><input type="checkbox" data-act="lib-pick" data-path="${esc(t.path)}" ${lib.picked.has(t.path) ? "checked" : ""}></td><td class="title"><b>${esc(t.name)}</b></td><td class="num">${esc(t.key || "?")}</td><td class="num">${t.bpm ? Math.round(t.bpm) : "?"}</td><td class="acts"><button class="btn ghost small" data-act="preview" data-path="${esc(t.path)}" data-title="${esc(t.name)}">${player.path === t.path ? "Stop" : "Play"}</button></td></tr>`).join("")}</tbody></table></div>`;
+  return `<header style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><h1>Library</h1><p class="muted" style="margin-top:4px">Saved sets and every track JogWheel has analysed.</p></div><div class="seg"><button class="${lib.tab === "sets" ? "on" : ""}" data-act="lib-tab" data-tab="sets">Saved sets</button><button class="${lib.tab === "tracks" ? "on" : ""}" data-act="lib-tab" data-tab="tracks">My tracks</button></div></header>
+    ${playerHtml()}
+    ${lib.tab === "sets" ? setsHtml : tracksHtml}`;
+}
+
 /* ---- Settings */
 const cfgUi = { tab: "simple", diag: null, resetConfirm: false };
 
@@ -459,10 +609,11 @@ async function pageSettings() {
 async function render() {
   const route = (location.hash || "#/home").replace(/^#\//, "").split("?")[0] || "home";
   if (!state.profile.onboarded && route !== "welcome") { location.hash = "#/welcome"; return; }
-  const pages = { welcome: pageWelcome, home: pageHome, setsorter: pageSetsorter, musiclog: pageMusicLog, find: pageFind, settings: pageSettings };
+  const pages = { welcome: pageWelcome, home: pageHome, setsorter: pageSetsorter, library: pageLibrary, musiclog: pageMusicLog, find: pageFind, settings: pageSettings };
   const y = window.scrollY;
   const html = await (pages[route] || pageHome)();
   $("#app").innerHTML = route === "welcome" ? html : shell(route, html);
+  wireAudioDeck();
   window.scrollTo(0, y);
   if (route === "setsorter") ss.ready = false;
   paintJob();
@@ -591,6 +742,22 @@ const actions = {
     try { ss.job = await api("jobs/" + ss.job.id + "/cancel", {}); paintJob(); toast("Stopping after the current track.", true); } catch (e) { toast(e.message); }
   },
   "dismiss-ready": () => { ss.ready = false; paintJob(); },
+  preview(el) { const p = el.dataset.path; player.path = player.path === p ? "" : p; player.title = el.dataset.title || "Track"; render(); },
+  "toggle-audio"() { const au = $("#jw-audio"); if (au) { if (au.paused) au.play(); else au.pause(); } },
+  "stop-preview"() { const au = $("#jw-audio"); if (au) au.pause(); player.path = ""; player.title = ""; render(); },
+  pin: (el) => edit("pin", [+el.dataset.pos]),
+  async wtags(el) { try { ss.view = await api("setsorter/edit", { cmd: "write_tags", args: [+el.dataset.pos] }); toast("Saved tags to file.", true); render(); } catch (e) { toast(e.message); } },
+  async "save-set"() {
+    const name = prompt("Name this set:", ss.exp.name || `${state.profile.dj_name || "My"} set ${state.today}`);
+    if (!name) return;
+    try { await api("library/sets/save", { name }); lib.sets = null; toast("Set saved to Library.", true); } catch (e) { toast(e.message); }
+  },
+  "lib-tab"(el) { lib.tab = el.dataset.tab; render(); },
+  "lib-pick"(el) { const p = el.dataset.path; if (lib.picked.has(p)) lib.picked.delete(p); else lib.picked.add(p); render(); },
+  async "lib-load"(el) { try { ss.view = await api("library/sets/load", { id: el.dataset.id }); ss.phase = "result"; await loadDrives(); location.hash = "#/setsorter"; } catch (e) { toast(e.message); } },
+  async "lib-del"(el) { try { await api("library/sets/delete", { id: el.dataset.id }); lib.sets = null; render(); } catch (e) { toast(e.message); } },
+  async "lib-build"() { try { ss.view = await api("setsorter/build_paths", { paths: Array.from(lib.picked) }); ss.phase = "result"; await loadDrives(); location.hash = "#/setsorter"; } catch (e) { toast(e.message); } },
+
   "set-tab"(el) { cfgUi.tab = el.dataset.tab; cfgUi.resetConfirm = false; render(); },
   "pick-last-folder"() { folderPicker($("#set-last-folder").value, (p) => { $("#set-last-folder").value = p; }); },
   "pick-drops-folder"() { folderPicker($("#set-drops-folder").value, (p) => { $("#set-drops-folder").value = p; }); },
@@ -772,6 +939,12 @@ const actions = {
   },
 };
 
+actions["toggle-rail"] = () => {
+  railPinned = !railPinned;
+  localStorage.setItem("jw_rail_pinned", railPinned ? "1" : "0");
+  render();
+};
+
 document.addEventListener("click", (ev) => {
   const el = ev.target.closest("[data-act]");
   if (el && actions[el.dataset.act]) { ev.preventDefault(); actions[el.dataset.act](el); }
@@ -785,6 +958,7 @@ function bindValue(el) {
     if (key === "destPick" && val !== "other") ss.exp.dest = val;
     if (key === "destPick" && val === "other") ss.exp.dest = "";
   } else if (root === "ss") ss[key] = val;
+  else if (root === "lib") { lib[key] = val; render(); }
   else if (root === "drops") {
     drops[key] = val;
     if (key === "filter" && drops.catalog) {
@@ -857,6 +1031,8 @@ async function folderPicker(start, onPick) {
 (async function boot() {
   try { state = await api("state"); } catch (e) { $("#app").innerHTML = `<p style="padding:30px">Couldn't reach JogWheel (${esc(e.message)}). Reload the page.</p>`; return; }
   window.addEventListener("hashchange", render);
+  document.addEventListener("mouseover", (ev) => { const r = ev.target.closest(".rail"); if (r) r.classList.add("open"); });
+  document.addEventListener("mouseout", (ev) => { const r = ev.target.closest(".rail"); if (r && (!ev.relatedTarget || !r.contains(ev.relatedTarget))) r.classList.remove("open"); });
   try {  // a page reload mid-analysis picks the running job back up
     const active = (await api("jobs/active")).jobs.find((j) => j.kind === "setsorter");
     if (active) { ss.job = active; ss.phase = "working"; trackAnalysis(active.id); }

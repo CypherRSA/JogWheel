@@ -214,13 +214,24 @@ def optimise(tracks, arc, s, ew=ENERGY_WEIGHT, seed=7, check=None, progress=None
     return _optimise_idx(list(range(len(tracks))), M, en, arc, ew, seed, check, progress)
 
 
-def reorder(seq, arc, s, check=None, progress=None):
-    """Re-order exactly these tracks (nothing added or removed)."""
+def reorder(seq, arc, s, pinned=None, check=None, progress=None):
+    """Re-order tracks while keeping any 0-based indices in `pinned` fixed in place."""
     seq = list(seq)
     if len(seq) < 2:
         return seq
     assign_energy(seq)
-    return [seq[i] for i in optimise(seq, arc, s, check=check, progress=progress)]
+    fixed = {i for i in (pinned or ()) if 0 <= i < len(seq)}
+    if not fixed:
+        return [seq[i] for i in optimise(seq, arc, s, check=check, progress=progress)]
+    free_idx = [i for i in range(len(seq)) if i not in fixed]
+    if len(free_idx) < 2:
+        return seq
+    free_tracks = [seq[i] for i in free_idx]
+    order = optimise(free_tracks, arc, s, check=check, progress=progress)
+    out = list(seq)
+    for slot, k in zip(free_idx, order):
+        out[slot] = free_tracks[k]
+    return out
 
 
 def seq_cost(seq, s):

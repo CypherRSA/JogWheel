@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
 from . import config, debug, exporters, jobs, platforms, updater, version
-from .core import analysis, drops, ordering
+from .core import analysis, drops, library, ordering
 
 UI_DIR = Path(__file__).parent / "ui"
 DATA_DIR = Path(__file__).parent / "data"
@@ -26,6 +26,7 @@ class Session:
     def __init__(self):
         self.tracks, self.seq, self.aside, self.skipped = [], [], [], []
         self.arc, self.settings, self.notes, self.folder = "up", ordering.Settings(), [], ""
+        self.pinned = set()
 
     def view(self):
         rows, prev, flagged = [], None, 0
@@ -35,14 +36,17 @@ class Session:
                 info = ordering.transition_info(prev, t, self.settings)
                 note, bad, reasons = ", ".join(info["notes"]) or "-", info["bad"], info["reasons"]
                 flagged += bad
-            rows.append({"pos": i, "name": t["name"], "artist": t["artist"], "key": t["key"],
-                         "key_src": t["key_src"], "bpm": t["bpm"], "bpm_src": t["bpm_src"],
-                         "energy": round(t.get("energy", 0.5), 3), "note": note, "bad": bad,
-                         "reasons": reasons})
+            rows.append({"pos": i, "path": t["path"], "name": t["name"], "artist": t["artist"],
+                         "key": t["key"], "key_src": t["key_src"], "bpm": t["bpm"],
+                         "bpm_src": t["bpm_src"], "energy": round(t.get("energy", 0.5), 3),
+                         "note": note, "bad": bad, "reasons": reasons,
+                         "pinned": t["path"] in self.pinned})
             prev = t
         return {"arc": self.arc, "rows": rows, "flagged": flagged, "notes": self.notes,
                 "skipped": self.skipped, "folder": self.folder,
-                "aside": [{"n": n, "name": t["name"], "key": t["key"], "bpm": t["bpm"], "reason": r}
+                "pinned_count": sum(1 for t in self.seq if t["path"] in self.pinned),
+                "aside": [{"n": n, "path": t["path"], "name": t["name"], "key": t["key"],
+                           "bpm": t["bpm"], "reason": r}
                           for n, (t, r) in enumerate(self.aside, 1)]}
 
 
@@ -122,7 +126,7 @@ def _analyse_job(job, folder):
         progress=lambda d, t: job.update(d, t, "Finding the best order"))
     with LOCK:
         S.tracks, S.seq, S.aside, S.skipped = tracks, seq, aside, skipped
-        S.arc, S.settings, S.folder = arc, settings, folder
+        S.arc, S.settings, S.folder, S.pinned = arc, settings, folder, set()
         S.notes = [n_ for n_ in (why, ordering.tempo_note(tracks, settings)) if n_]
     cfg["last_folder"] = folder
     config.save(cfg)
@@ -144,7 +148,25 @@ def _edit(body):
         elif cmd == "remove":
             if len(S.seq) <= 2:
                 raise ValueError("A set needs at least 2 tracks.")
-            S.aside.append((S.seq.pop(pos(a[0])), "removed by you"))
+            t = S.seq.pop(pos(a[0]))
+            S.pinned.discard(t["path"])
+            S.aside.append((t, "removed by you"))
+        elif cmd == "pin":
+            t = S.seq[pos(a[0])]
+            if t["path"] in S.pinned:
+                S.pinned.remove(t["path"])
+            else:
+                S.pinned.add(t["path"])
+        elif cmd == "write_tags":
+            t = S.seq[pos(a[0])]
+            if t["key_src"] != "detected" and t["bpm_src"] != "detected":
+                raise ValueError("This track already has saved tags.")
+            analysis.write_tags(t["path"], key=t["key"] if t["key_src"] == "detected" else None,
+                                bpm=t["bpm"] if t["bpm_src"] == "detected" else None)
+            if t["key_src"] == "detected" and t["key"]:
+                t["key_src"] = "tag"
+            if t["bpm_src"] == "detected" and t["bpm"]:
+                t["bpm_src"] = "tag"
         elif cmd == "add":
             n = int(a[0])
             if not 1 <= n <= len(S.aside):
@@ -155,9 +177,11 @@ def _edit(body):
             if a[0] not in ("up", "down", "mountain"):
                 raise ValueError("Energy must be up, down or mountain.")
             S.arc = a[0]
-            S.seq = ordering.reorder(S.seq, S.arc, S.settings)
+            fixed = {i for i, t in enumerate(S.seq) if t["path"] in S.pinned}
+            S.seq = ordering.reorder(S.seq, S.arc, S.settings, pinned=fixed)
         elif cmd == "auto":
-            S.seq = ordering.reorder(S.seq, S.arc, S.settings)
+            fixed = {i for i, t in enumerate(S.seq) if t["path"] in S.pinned}
+            S.seq = ordering.reorder(S.seq, S.arc, S.settings, pinned=fixed)
         else:
             raise ValueError("Unknown action.")
         return S.view()
@@ -222,6 +246,68 @@ def _write_health():
         pass
 
 
+def _allowed_audio(path_str):
+    p = Path(path_str).resolve()
+    if not p.is_file() or p.suffix.lower() not in analysis.AUDIO_EXT:
+        return None
+    sp = str(p)
+    with LOCK:
+        in_sess = any(str(Path(t["path"]).resolve()) == sp for t in S.seq) or any(str(Path(t["path"]).resolve()) == sp for t, _ in S.aside)
+    if in_sess:
+        return p
+    if any(k.startswith(f"v2|{sp}|") for k in analysis.load_cache()):
+        return p
+    return None
+
+
+def _load_saved_set(set_id):
+    saved = library.get_set(set_id)
+    cache = analysis.load_cache()
+    seq, aside, skipped, pinned = [], [], [], set()
+    for item in saved.get("tracks") or []:
+        p = Path(item["path"])
+        if not p.is_file():
+            skipped.append({"name": item.get("name", p.name), "error": "File moved or deleted"})
+            continue
+        t = analysis.build_track(p, cache)
+        seq.append(t)
+        if item.get("pinned"):
+            pinned.add(t["path"])
+    for item in saved.get("aside") or []:
+        p = Path(item["path"])
+        if p.is_file():
+            aside.append((analysis.build_track(p, cache), item.get("reason", "saved aside")))
+    analysis.save_cache(cache)
+    if len(seq) < 2:
+        raise ValueError("Need at least 2 existing tracks from this saved set.")
+    all_t = seq + [t for t, _ in aside]
+    ordering.assign_energy(all_t)
+    settings, why = ordering.auto_settings(all_t)
+    arc = saved.get("arc") if saved.get("arc") in ("up", "down", "mountain") else "up"
+    with LOCK:
+        S.tracks, S.seq, S.aside, S.skipped = all_t, seq, aside, skipped
+        S.arc, S.settings, S.folder, S.pinned = arc, settings, saved.get("folder", ""), pinned
+        S.notes = [n_ for n_ in (f"Loaded saved set: {saved['name']}", why) if n_]
+    return S.view()
+
+
+def _build_from_paths(paths):
+    cache = analysis.load_cache()
+    tracks = [analysis.build_track(Path(p), cache) for p in paths if Path(p).is_file()]
+    analysis.save_cache(cache)
+    if len(tracks) < 2:
+        raise ValueError("Select at least 2 existing tracks.")
+    cfg = config.load()
+    arc = cfg.get("default_arc") if cfg.get("default_arc") in ("up", "down", "mountain") else "up"
+    settings, why = ordering.auto_settings(tracks)
+    seq, aside = ordering.auto_build(tracks, arc, settings)
+    with LOCK:
+        S.tracks, S.seq, S.aside, S.skipped = tracks, seq, aside, []
+        S.arc, S.settings, S.folder, S.pinned = arc, settings, str(Path(tracks[0]["path"]).parent), set()
+        S.notes = [n_ for n_ in (why, ordering.tempo_note(tracks, settings)) if n_]
+    return S.view()
+
+
 # ------------------------------------------------------------------- http
 class Handler(BaseHTTPRequestHandler):
     server_version = "JogWheel"
@@ -251,6 +337,30 @@ class Handler(BaseHTTPRequestHandler):
             data = data.replace(b"__TOKEN__", TOKEN.encode())
         self._send(200, data, mimetypes.guess_type(str(target))[0] or "application/octet-stream")
 
+    def _stream_audio(self, target):
+        size = target.stat().st_size
+        ctype = mimetypes.guess_type(str(target))[0] or "audio/mpeg"
+        rng = self.headers.get("Range") or ""
+        start, end, code = 0, size - 1, 200
+        if rng.startswith("bytes="):
+            parts = rng[6:].split("-", 1)
+            if parts[0].isdigit():
+                start = min(int(parts[0]), size - 1)
+            if len(parts) > 1 and parts[1].isdigit():
+                end = min(int(parts[1]), size - 1)
+            code = 206
+        length = max(0, end - start + 1)
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(length))
+        if code == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.end_headers()
+        with target.open("rb") as fh:
+            fh.seek(start)
+            self.wfile.write(fh.read(length))
+
     def _route(self, method):
         if not self._host_ok():
             return self._send(403, {"error": "Forbidden"})
@@ -260,6 +370,17 @@ class Handler(BaseHTTPRequestHandler):
             if method != "GET":
                 return self._send(405, {"error": "Method not allowed"})
             return self._static("index.html" if path in ("/", "") else path.lstrip("/"))
+        if path == "/api/audio" and method == "GET":
+            aq = {k: v[0] for k, v in parse_qs(url.query).items()}
+            if aq.get("t") != TOKEN:
+                return self._send(403, {"error": "Missing token."})
+            target = _allowed_audio(aq.get("path", ""))
+            if not target:
+                return self._send(404, {"error": "Audio not found"})
+            try:
+                return self._stream_audio(target)
+            except (BrokenPipeError, ConnectionResetError):
+                return
         if self.headers.get("X-JW-Token") != TOKEN:
             return self._send(403, {"error": "Missing token. Reload the page."})
         body = {}
@@ -275,7 +396,7 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, IndexError, KeyError) as e:
             self._send(400, {"error": str(e) if isinstance(e, ValueError) else "Bad request"})
         except Exception as e:
-            debug.log("api", f"{method} /api/{route} failed", e)
+            debug.log("api", f"{method} {path} failed", e)
             self._send(500, {"error": f"Something went wrong: {e.__class__.__name__}"})
 
     def _api(self, method, route, q, body):
@@ -344,6 +465,19 @@ class Handler(BaseHTTPRequestHandler):
             return S.view()
         if route == "setsorter/edit" and method == "POST":
             return _edit(body)
+        if route == "setsorter/build_paths" and method == "POST":
+            return _build_from_paths(body.get("paths") or [])
+        if route == "library/tracks":
+            return {"tracks": library.list_my_tracks()}
+        if route == "library/sets":
+            return {"sets": library.list_sets()}
+        if route == "library/sets/save" and method == "POST":
+            with LOCK:
+                return library.save_set(body.get("name"), S.arc, S.folder, S.seq, S.aside, S.pinned)
+        if route == "library/sets/load" and method == "POST":
+            return _load_saved_set(str(body.get("id", "")).strip())
+        if route == "library/sets/delete" and method == "POST":
+            return library.delete_set(str(body.get("id", "")).strip())
         if route == "export" and method == "POST":
             with LOCK:
                 tracks = list(S.seq)
