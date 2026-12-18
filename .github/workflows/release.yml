@@ -24,6 +24,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Install ffmpeg and Python dependencies
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
       - name: Run full test suite
         run: python -m unittest discover -s tests -v
       - name: Verify version matches tag
@@ -44,21 +49,7 @@ jobs:
       - name: Build and sign source/zip bundle
         env:
           JOGWHEEL_RELEASE_KEY: ${{ secrets.JOGWHEEL_RELEASE_KEY }}
-        run: |
-          python - << 'PY'
-          import os, tempfile
-          from pathlib import Path
-          import subprocess
-          seed = os.environ.get("JOGWHEEL_RELEASE_KEY", "").strip()
-          if not seed:
-              raise SystemExit("JOGWHEEL_RELEASE_KEY secret is not configured")
-          kf = Path(tempfile.gettempdir()) / "jw-rel.key"
-          kf.write_text(seed)
-          try:
-              subprocess.run(["python", "tools/build_release.py", "--key", str(kf)], check=True)
-          finally:
-              kf.unlink(missing_ok=True)
-          PY
+        run: python tools/ci_sign.py
       - uses: actions/upload-artifact@v4
         with:
           name: unix-release
