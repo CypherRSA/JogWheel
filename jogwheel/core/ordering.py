@@ -214,8 +214,36 @@ def optimise(tracks, arc, s, ew=ENERGY_WEIGHT, seed=7, check=None, progress=None
     return _optimise_idx(list(range(len(tracks))), M, en, arc, ew, seed, check, progress)
 
 
+def _local_search_pinned(order, free_slots, cost, en, tgt, ew, check=None):
+    o, n = list(order), len(order)
+
+    def e(k, t):
+        d = en[t] - tgt[k]
+        return ew * d * d
+
+    improved = True
+    while improved:
+        if check:
+            check()
+        improved = False
+        for a in range(len(free_slots) - 1):
+            sa = free_slots[a]
+            for b in range(a + 1, len(free_slots)):
+                sb = free_slots[b]
+                ta, tb = o[sa], o[sb]
+                edges = {k for k in (sa - 1, sa, sb - 1, sb) if 0 <= k < n - 1}
+                old_c = e(sa, ta) + e(sb, tb) + sum(cost[o[k]][o[k + 1]] for k in edges)
+                o[sa], o[sb] = tb, ta
+                new_c = e(sa, tb) + e(sb, ta) + sum(cost[o[k]][o[k + 1]] for k in edges)
+                if new_c < old_c - 1e-9:
+                    improved = True
+                else:
+                    o[sa], o[sb] = ta, tb
+    return o
+
+
 def reorder(seq, arc, s, pinned=None, check=None, progress=None):
-    """Re-order tracks while keeping any 0-based indices in `pinned` fixed in place."""
+    """Re-order tracks while keeping 0-based `pinned` indices fixed and scoring transitions into/out of them."""
     seq = list(seq)
     if len(seq) < 2:
         return seq
@@ -226,12 +254,38 @@ def reorder(seq, arc, s, pinned=None, check=None, progress=None):
     free_idx = [i for i in range(len(seq)) if i not in fixed]
     if len(free_idx) < 2:
         return seq
-    free_tracks = [seq[i] for i in free_idx]
-    order = optimise(free_tracks, arc, s, check=check, progress=progress)
-    out = list(seq)
-    for slot, k in zip(free_idx, order):
-        out[slot] = free_tracks[k]
-    return out
+    n = len(seq)
+    M = _Matrix(seq, s)
+    en = [t["energy"] for t in seq]
+    tgt = _targets(n, arc)
+
+    free_slots_by_tgt = sorted(free_idx, key=lambda k: tgt[k])
+    free_tracks_by_en = sorted(free_idx, key=lambda t: en[t])
+    start = list(range(n))
+    for slot, trk in zip(free_slots_by_tgt, free_tracks_by_en):
+        start[slot] = trk
+
+    best = _local_search_pinned(start, free_idx, M.cost, en, tgt, ENERGY_WEIGHT, check)
+    best_cost = _total(best, M.cost, en, tgt, ENERGY_WEIGHT)
+    rng = random.Random(7)
+    iters = _iterations(len(free_idx))
+    for it in range(iters):
+        if check:
+            check()
+        if progress:
+            progress(it, iters)
+        cand = best[:]
+        for _ in range(2 + len(free_idx) // 25):
+            a, b = rng.randrange(len(free_idx)), rng.randrange(len(free_idx))
+            sa, sb = free_idx[a], free_idx[b]
+            cand[sa], cand[sb] = cand[sb], cand[sa]
+        cand = _local_search_pinned(cand, free_idx, M.cost, en, tgt, ENERGY_WEIGHT, check)
+        c = _total(cand, M.cost, en, tgt, ENERGY_WEIGHT)
+        if c < best_cost - 1e-9:
+            best, best_cost = cand, c
+    if progress:
+        progress(iters, iters)
+    return [seq[i] for i in best]
 
 
 def seq_cost(seq, s):

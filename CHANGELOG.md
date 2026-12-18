@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.1
+
+### Fixes & Safety
+- Fixed AIFF tag writing (`mutagen.aiff.AIFF`) to preserve the `FORM....AIFF` container structure, added automatic tag backups with one-click Undo, two-step confirmation before writing tags, and distinct saved-tag indicators.
+- Fixed pinned-slot local search in SetSorter Pro (`_local_search_pinned`) so tracks optimize smoothly around locked anchor slots.
+- Fixed Find music MP3 downloads (`download_track`) by loading user config properly, isolating parallel downloads in per-track temp directories, and labeling output accurately as Best VBR MP3 (~245 kbps).
+- Streamed `/api/audio` responses in 64 KB chunks to reduce memory usage and added two-step confirmation before clearing the analysis cache.
+
 ## 0.3.0
 
 ### SetSorter Pro & Audio Preview

@@ -234,39 +234,84 @@ def collect(paths):
     return files
 
 
-def write_tags(path, key=None, bpm=None):
-    """Write detected key and/or BPM back into the audio file's metadata tags."""
+TAG_BACKUP_FILE = platforms.cache_dir() / "tag_backups.json"
+
+
+def _read_tag_backups():
+    try:
+        return json.loads(TAG_BACKUP_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_tag_backups(data):
+    try:
+        TAG_BACKUP_FILE.parent.mkdir(parents=True, exist_ok=True)
+        TAG_BACKUP_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _apply_tag_values(p, key_str, bpm_int, clear_missing=False):
     import mutagen
+    from mutagen.aiff import AIFF
     from mutagen.id3 import ID3, TKEY, TBPM, ID3NoHeaderError
     from mutagen.mp4 import MP4, MP4FreeForm
 
-    p = Path(path)
-    if not p.is_file():
-        raise ValueError("Audio file no longer exists on disk.")
     ext = p.suffix.lower()
-    bpm_int = str(int(round(float(bpm)))) if bpm else None
-    key_str = str(key).strip() if key else None
-
-    if ext in (".mp3", ".aiff", ".aif"):
+    if ext in (".aiff", ".aif"):
+        audio = AIFF(str(p))
+        if audio.tags is None:
+            audio.add_tags()
+        if key_str is not None:
+            audio.tags.delall("TKEY")
+            if key_str:
+                audio.tags.add(TKEY(encoding=3, text=key_str))
+        elif clear_missing:
+            audio.tags.delall("TKEY")
+        if bpm_int is not None:
+            audio.tags.delall("TBPM")
+            if bpm_int:
+                audio.tags.add(TBPM(encoding=3, text=str(bpm_int)))
+        elif clear_missing:
+            audio.tags.delall("TBPM")
+        audio.save()
+    elif ext == ".mp3":
         try:
             tags = ID3(str(p))
         except ID3NoHeaderError:
             tags = ID3()
-        if key_str:
+        if key_str is not None:
             tags.delall("TKEY")
-            tags.add(TKEY(encoding=3, text=key_str))
-        if bpm_int:
+            if key_str:
+                tags.add(TKEY(encoding=3, text=key_str))
+        elif clear_missing:
+            tags.delall("TKEY")
+        if bpm_int is not None:
             tags.delall("TBPM")
-            tags.add(TBPM(encoding=3, text=bpm_int))
+            if bpm_int:
+                tags.add(TBPM(encoding=3, text=str(bpm_int)))
+        elif clear_missing:
+            tags.delall("TBPM")
         tags.save(str(p))
     elif ext in (".m4a", ".aac", ".mp4"):
         audio = MP4(str(p))
         if audio.tags is None:
             audio.add_tags()
-        if key_str:
-            audio.tags["----:com.apple.iTunes:initialkey"] = [MP4FreeForm(key_str.encode("utf-8"))]
-        if bpm_int:
-            audio.tags["tmpo"] = [int(bpm_int)]
+        if key_str is not None:
+            if key_str:
+                audio.tags["----:com.apple.iTunes:initialkey"] = [MP4FreeForm(key_str.encode("utf-8"))]
+            else:
+                audio.tags.pop("----:com.apple.iTunes:initialkey", None)
+        elif clear_missing:
+            audio.tags.pop("----:com.apple.iTunes:initialkey", None)
+        if bpm_int is not None:
+            if bpm_int:
+                audio.tags["tmpo"] = [int(bpm_int)]
+            else:
+                audio.tags.pop("tmpo", None)
+        elif clear_missing:
+            audio.tags.pop("tmpo", None)
         audio.save()
     else:
         audio = mutagen.File(str(p))
@@ -274,8 +319,50 @@ def write_tags(path, key=None, bpm=None):
             raise ValueError(f"Writing tags isn't supported for {ext} files.")
         if audio.tags is None:
             audio.add_tags()
-        if key_str:
-            audio.tags["initialkey"] = [key_str]
-        if bpm_int:
-            audio.tags["bpm"] = [bpm_int]
+        if key_str is not None:
+            if key_str:
+                audio.tags["initialkey"] = [key_str]
+            else:
+                audio.tags.pop("initialkey", None)
+        elif clear_missing:
+            audio.tags.pop("initialkey", None)
+        if bpm_int is not None:
+            if bpm_int:
+                audio.tags["bpm"] = [str(bpm_int)]
+            else:
+                audio.tags.pop("bpm", None)
+        elif clear_missing:
+            audio.tags.pop("bpm", None)
         audio.save()
+
+
+def write_tags(path, key=None, bpm=None):
+    """Backup existing tags and write detected key and/or BPM into the audio file safely."""
+    p = Path(path)
+    if not p.is_file():
+        raise ValueError("Audio file no longer exists on disk.")
+    prev = read_tags(p)
+    backups = _read_tag_backups()
+    sp = str(p.resolve())
+    if sp not in backups:
+        backups[sp] = {"key": prev.get("key") or "", "bpm": str(int(round(prev["bpm"]))) if prev.get("bpm") else ""}
+        _write_tag_backups(backups)
+
+    bpm_int = str(int(round(float(bpm)))) if bpm else None
+    key_str = str(key).strip() if key else None
+    _apply_tag_values(p, key_str, bpm_int, clear_missing=False)
+
+
+def undo_tags(path):
+    """Restore a track's previous key and BPM tags from backup."""
+    p = Path(path)
+    if not p.is_file():
+        raise ValueError("Audio file no longer exists on disk.")
+    backups = _read_tag_backups()
+    sp = str(p.resolve())
+    if sp not in backups:
+        raise ValueError("No saved tag backup found for this file.")
+    prev = backups.pop(sp)
+    _apply_tag_values(p, prev.get("key") or "", prev.get("bpm") or "", clear_missing=True)
+    _write_tag_backups(backups)
+    return prev

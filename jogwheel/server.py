@@ -164,9 +164,20 @@ def _edit(body):
             analysis.write_tags(t["path"], key=t["key"] if t["key_src"] == "detected" else None,
                                 bpm=t["bpm"] if t["bpm_src"] == "detected" else None)
             if t["key_src"] == "detected" and t["key"]:
-                t["key_src"] = "tag"
+                t["key_src"] = "saved"
             if t["bpm_src"] == "detected" and t["bpm"]:
-                t["bpm_src"] = "tag"
+                t["bpm_src"] = "saved"
+        elif cmd == "undo_tags":
+            t = S.seq[pos(a[0])]
+            prev = analysis.undo_tags(t["path"])
+            if t["key_src"] == "saved":
+                t["key_src"] = "tag" if prev.get("key") else "detected"
+                if prev.get("key"):
+                    t["key"] = prev["key"]
+            if t["bpm_src"] == "saved":
+                t["bpm_src"] = "tag" if prev.get("bpm") else "detected"
+                if prev.get("bpm"):
+                    t["bpm"] = float(prev["bpm"])
         elif cmd == "add":
             n = int(a[0])
             if not 1 <= n <= len(S.aside):
@@ -359,7 +370,13 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         with target.open("rb") as fh:
             fh.seek(start)
-            self.wfile.write(fh.read(length))
+            rem = length
+            while rem > 0:
+                chunk = fh.read(min(65536, rem))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                rem -= len(chunk)
 
     def _route(self, method):
         if not self._host_ok():

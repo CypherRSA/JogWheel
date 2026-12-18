@@ -248,7 +248,7 @@ async function pageSetsorter() {
 
 const ARCS = [["up", "Low to high"], ["down", "High to low"], ["mountain", "Peak in the middle"]];
 function rowHtml(r) {
-  const est = (src, v, what) => (src === "detected" ? `<span class="est" title="${what} estimated from the audio, so it may be off">${v}</span>` : v);
+  const est = (src, v, what) => (src === "detected" ? `<span class="est" title="${what} estimated from the audio (~70–80% accuracy), so it may be off">${v}</span>` : src === "saved" ? `<span class="est" style="border-bottom-color:var(--amber)" title="${what} estimated from audio and written to file">${v}</span>` : v);
   const key = r.key ? est(r.key_src, esc(r.key), "Key") : "?";
   const bpm = r.bpm ? est(r.bpm_src, Math.round(r.bpm), "BPM") : "?";
   return `<tr draggable="true" data-pos="${r.pos}"><td class="pos num">${r.pos}</td>
@@ -256,7 +256,7 @@ function rowHtml(r) {
     <td class="num">${key}</td><td class="num">${bpm}</td>
     <td class="num"><span class="ebar"><i style="width:${Math.round(r.energy * 100)}%"></i></span>${Math.round(1 + 9 * r.energy)}</td>
     <td class="${r.bad ? "flag" : "muted"}">${esc(r.note)}${r.bad && r.reasons.length ? `<small>${esc(r.reasons.join("; "))}</small>` : ""}</td>
-    <td class="acts"><button data-act="preview" data-path="${esc(r.path)}" data-title="${esc(r.name)}">${player.path === r.path ? "Stop" : "Play"}</button><button data-act="pin" data-pos="${r.pos}" style="${r.pinned ? "color:var(--amber);border-color:var(--amber)" : ""}">${r.pinned ? "Pinned" : "Pin"}</button>${(r.key_src === "detected" || r.bpm_src === "detected") ? `<button data-act="wtags" data-pos="${r.pos}">Save tags</button>` : ""}<button data-act="up" data-pos="${r.pos}">▲</button><button data-act="down" data-pos="${r.pos}">▼</button><button data-act="remove" data-pos="${r.pos}">✕</button></td></tr>`;
+    <td class="acts"><button data-act="preview" data-path="${esc(r.path)}" data-title="${esc(r.name)}">${player.path === r.path ? "Stop" : "Play"}</button><button data-act="pin" data-pos="${r.pos}" style="${r.pinned ? "color:var(--amber);border-color:var(--amber)" : ""}">${r.pinned ? "Pinned" : "Pin"}</button>${(r.key_src === "detected" || r.bpm_src === "detected") ? (tagConfirmPos === r.pos ? `<button data-act="wtags-confirm" data-pos="${r.pos}" style="color:var(--amber);border-color:var(--amber)">Write to file?</button><button data-act="wtags-cancel">Cancel</button>` : `<button data-act="wtags-ask" data-pos="${r.pos}">Save tags</button>`) : (r.key_src === "saved" || r.bpm_src === "saved") ? `<button data-act="utags" data-pos="${r.pos}" style="color:var(--mist)">Undo tags</button>` : ""}<button data-act="up" data-pos="${r.pos}">▲</button><button data-act="down" data-pos="${r.pos}">▼</button><button data-act="remove" data-pos="${r.pos}">✕</button></td></tr>`;
 }
 function resultHtml() {
   const v = ss.view;
@@ -433,7 +433,7 @@ async function pageFind() {
           <p style="margin-top:10px">${esc(ch.blurb || "")}</p>
         </div>
         <div class="fm-foot">
-          <span class="fine">320 kbps MP3</span>
+          <span class="fine">Best VBR MP3 (~245 kbps)</span>
           <button class="btn small" data-act="drop-open" data-cid="${esc(ch.id)}">Open catalog →</button>
         </div>
       </article>`).join("")}</div>
@@ -488,7 +488,8 @@ async function pageLibrary() {
 }
 
 /* ---- Settings */
-const cfgUi = { tab: "simple", diag: null, resetConfirm: false };
+const cfgUi = { tab: "simple", diag: null, resetConfirm: false, cacheConfirm: false };
+let tagConfirmPos = null;
 
 async function pageSettings() {
   const p = state.profile;
@@ -557,7 +558,7 @@ async function pageSettings() {
         </label>
         <label class="field"><span>Channel download MP3 quality</span>
           <select id="set-mp3q" class="st-sel">
-            <option value="0" ${String(p.mp3_quality || "0") === "0" ? "selected" : ""}>Best quality (~320 kbps VBR)</option>
+            <option value="0" ${String(p.mp3_quality || "0") === "0" ? "selected" : ""}>Best available (~245 kbps VBR)</option>
             <option value="2" ${String(p.mp3_quality) === "2" ? "selected" : ""}>Standard (~190 kbps, smaller files)</option>
           </select>
         </label>
@@ -587,7 +588,9 @@ async function pageSettings() {
       <div class="st-head"><h2>Cache & reset</h2><span class="tag" style="color:var(--coral);border-color:rgba(242,107,91,.4)">Maintenance</span></div>
       <p class="muted" style="margin:0">Clear cached track analysis and channel catalogs, or reset JogWheel back to factory settings. Your music files and downloaded MP3s are never deleted.</p>
       <div style="display:flex;gap:10px;flex-wrap:wrap">
-        <button class="btn ghost" data-act="clear-cache">Clear cache only</button>
+        ${cfgUi.cacheConfirm
+          ? `<button class="btn" style="background:var(--amber);color:#0A1A25" data-act="confirm-clear-cache">Yes, clear analysis cache</button><button class="btn ghost" data-act="cancel-clear-cache">Cancel</button>`
+          : `<button class="btn ghost" data-act="ask-clear-cache">Clear cache only</button>`}
         ${cfgUi.resetConfirm
           ? `<button class="btn" style="background:var(--coral);color:#0A1A25" data-act="confirm-reset">Yes, reset app to defaults</button><button class="btn ghost" data-act="cancel-reset">Cancel</button>`
           : `<button class="btn ghost" style="border-color:var(--coral);color:var(--coral)" data-act="ask-reset">Reset app</button>`}
@@ -746,7 +749,10 @@ const actions = {
   "toggle-audio"() { const au = $("#jw-audio"); if (au) { if (au.paused) au.play(); else au.pause(); } },
   "stop-preview"() { const au = $("#jw-audio"); if (au) au.pause(); player.path = ""; player.title = ""; render(); },
   pin: (el) => edit("pin", [+el.dataset.pos]),
-  async wtags(el) { try { ss.view = await api("setsorter/edit", { cmd: "write_tags", args: [+el.dataset.pos] }); toast("Saved tags to file.", true); render(); } catch (e) { toast(e.message); } },
+  "wtags-ask"(el) { tagConfirmPos = +el.dataset.pos; render(); },
+  "wtags-cancel"() { tagConfirmPos = null; render(); },
+  async "wtags-confirm"(el) { try { tagConfirmPos = null; ss.view = await api("setsorter/edit", { cmd: "write_tags", args: [+el.dataset.pos] }); toast("Estimated tags written to file (Undo available).", true); render(); } catch (e) { toast(e.message); } },
+  async utags(el) { try { ss.view = await api("setsorter/edit", { cmd: "undo_tags", args: [+el.dataset.pos] }); toast("Restored original tags.", true); render(); } catch (e) { toast(e.message); } },
   async "save-set"() {
     const name = prompt("Name this set:", ss.exp.name || `${state.profile.dj_name || "My"} set ${state.today}`);
     if (!name) return;
@@ -802,7 +808,9 @@ const actions = {
     toast("Debug log cleared.", true);
     render();
   },
-  async "clear-cache"() {
+  "ask-clear-cache"() { cfgUi.cacheConfirm = true; render(); },
+  "cancel-clear-cache"() { cfgUi.cacheConfirm = false; render(); },
+  async "confirm-clear-cache"() { cfgUi.cacheConfirm = false;
     try {
       const r = await api("cache/clear", {});
       drops.catalog = null;

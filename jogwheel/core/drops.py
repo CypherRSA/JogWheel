@@ -180,16 +180,14 @@ def list_downloaded(channel_id, dest_dir=""):
         return []
 
 
-def _record_downloaded(out_dir, video_id, title):
+def _record_downloaded(out_dir, video_id, filename):
     mp = _manifest_path(out_dir)
-    try:
-        data = json.loads(mp.read_text(encoding="utf-8")) if mp.is_file() else {}
-    except (OSError, ValueError):
-        data = {}
-    # Find newest mp3 in out_dir matching this download
-    mp3s = sorted(Path(out_dir).glob("*.mp3"), key=lambda f: f.stat().st_mtime, reverse=True)
-    if mp3s:
-        data[video_id] = mp3s[0].name
+    with _CONV_LOCK:
+        try:
+            data = json.loads(mp.read_text(encoding="utf-8")) if mp.is_file() else {}
+        except (OSError, ValueError):
+            data = {}
+        data[video_id] = str(filename)
         try:
             mp.write_text(json.dumps(data, indent=2), encoding="utf-8")
         except OSError:
@@ -201,8 +199,22 @@ def _safe_filename(name):
     return cleaned[:140] or "track"
 
 
+def _convert_to_mp3(raw_file, mp3_file, title, artist, quality="0"):
+    import subprocess
+    cmd = [
+        "ffmpeg", "-y", "-i", str(raw_file),
+        "-vn", "-codec:a", "libmp3lame", "-q:a", str(quality or "0"),
+        "-metadata", f"title={title}",
+        "-metadata", f"artist={artist}",
+        str(mp3_file),
+    ]
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    if res.returncode != 0:
+        raise ValueError("MP3 conversion failed.")
+
+
 def download_track(job, channel_id, video_id, dest_dir):
-    """Download an approved creator's track and convert it to 320kbps MP3."""
+    """Download an approved creator's track and convert it to MP3."""
     ch = get_channel(channel_id)
     if not re.fullmatch(r"[A-Za-z0-9_-]{6,20}", str(video_id or "")):
         raise ValueError("Invalid track ID.")
@@ -216,6 +228,8 @@ def download_track(job, channel_id, video_id, dest_dir):
     if not shutil.which("ffmpeg"):
         raise ValueError("ffmpeg is required to save tracks as MP3: sudo apt install ffmpeg")
 
+    cfg = config.load()
+    mp3_q = str(cfg.get("mp3_quality") or "0")
     out_dir = Path(dest_dir).expanduser() if dest_dir else (platforms.music_dir() / "JogWheel Drops" / _safe_filename(ch["name"]))
     out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -229,57 +243,44 @@ def download_track(job, channel_id, video_id, dest_dir):
             pct = int(10 + 70 * (done / total)) if total else 40
             job.update(min(pct, 80), 100, f"Downloading {track['title']}")
         elif d.get("status") == "finished":
-            job.update(85, 100, "Converting to 320kbps MP3…")
+            job.update(85, 100, "Converting to MP3…")
 
-    import subprocess
-    raw_tpl = str(out_dir / f".tmp_{video_id}_%(title).120B.%(ext)s")
-    ydl_opts = {
-        "format": "bestaudio/best",
-        "outtmpl": raw_tpl,
-        "noplaylist": True,
-        "quiet": True,
-        "no_warnings": True,
-        "cachedir": False,
-        "js_runtimes": {"node": {}},
-        "progress_hooks": [_on_progress],
-    }
-    try:
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(watch_url, download=True)
-            raw_file = Path(ydl.prepare_filename(info))
-    except Exception as e:
-        debug.log("drops", f"Download failed for {video_id}", e)
-        raise ValueError(str(e)[:180] or "Download failed.")
-
-    if not raw_file.is_file():
-        matches = list(out_dir.glob(f".tmp_{video_id}_*"))
-        if not matches:
-            raise ValueError("Downloaded audio file wasn't found.")
-        raw_file = matches[0]
-
+    import tempfile
     clean_title = _safe_filename(track["title"])
     mp3_file = out_dir / f"{clean_title}.mp3"
 
-    job.update(82, 100, f"Waiting to convert {track['title']}…")
-    with _CONV_LOCK:
-        job.update(88, 100, f"Converting {track['title']} to MP3…")
+    with tempfile.TemporaryDirectory(prefix=f".jw_{video_id}_", dir=str(out_dir)) as tmp_dir:
+        tmp_path = Path(tmp_dir)
+        raw_tpl = str(tmp_path / "%(id)s.%(ext)s")
+        ydl_opts = {
+            "format": "bestaudio/best",
+            "outtmpl": raw_tpl,
+            "noplaylist": True,
+            "quiet": True,
+            "no_warnings": True,
+            "cachedir": False,
+            "js_runtimes": {"node": {}},
+            "progress_hooks": [_on_progress],
+        }
         try:
-            cmd = [
-                "ffmpeg", "-y", "-i", str(raw_file),
-                "-vn", "-codec:a", "libmp3lame", "-q:a", str(cfg.get("mp3_quality") or "0"),
-                "-metadata", f"title={track['title']}",
-                "-metadata", f"artist={ch['name']}",
-                str(mp3_file),
-            ]
-            res = subprocess.run(cmd, capture_output=True, text=True)
-            if res.returncode != 0:
-                raise ValueError("MP3 conversion failed.")
-        finally:
-            try:
-                raw_file.unlink(missing_ok=True)
-            except OSError:
-                pass
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                info = ydl.extract_info(watch_url, download=True)
+                raw_file = Path(ydl.prepare_filename(info))
+        except Exception as e:
+            debug.log("drops", f"Download failed for {video_id}", e)
+            raise ValueError(str(e)[:180] or "Download failed.")
 
-    _record_downloaded(out_dir, video_id, track["title"])
+        if not raw_file.is_file():
+            matches = [f for f in tmp_path.iterdir() if f.is_file()]
+            if not matches:
+                raise ValueError("Downloaded audio file wasn't found.")
+            raw_file = matches[0]
+
+        job.update(82, 100, f"Waiting to convert {track['title']}…")
+        with _CONV_LOCK:
+            job.update(88, 100, f"Converting {track['title']} to MP3…")
+            _convert_to_mp3(raw_file, mp3_file, track["title"], ch["name"], quality=mp3_q)
+
+    _record_downloaded(out_dir, video_id, mp3_file.name)
     job.update(100, 100, "Saved MP3")
     return {"folder": str(out_dir), "title": track["title"], "creator": ch["name"], "video_id": video_id}
