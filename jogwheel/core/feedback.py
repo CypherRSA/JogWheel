@@ -132,7 +132,7 @@ def submit_feedback(category, title, details, contact="", include_diagnostics=Tr
         },
     )
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
+        with urllib.request.urlopen(req, timeout=15, context=platforms.ssl_context()) as resp:
             if resp.status >= 400:
                 raise ValueError(f"Feedback server returned an error ({resp.status}). Try again later.")
     except urllib.error.HTTPError as e:

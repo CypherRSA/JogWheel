@@ -30,7 +30,7 @@ hiddenimports = [
     "jogwheel.exporters",
 ]
 
-for pkg in ("yt_dlp", "mutagen", "soundfile"):
+for pkg in ("yt_dlp", "mutagen", "soundfile", "certifi"):
     try:
         d, b, h = collect_all(pkg)
         datas += d

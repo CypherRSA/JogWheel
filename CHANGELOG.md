@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.6
+
+### Windows TLS Certificates & YouTube Download Fallbacks
+- Bundled `certifi` root CA certificates (`platforms.ssl_context()`) for GitHub update checks, installer downloads, and feedback submissions on Windows installations with minimal system certificate stores.
+- Added `android_vr` and `ios` player-client fallbacks, preferred `m4a` audio streams, optional `cookies.txt` support in the JogWheel config folder, and clearer network/VPN messages when downloading tracks.
+
 ## 0.3.5
 
 ### Bundled FFmpeg Fix for Windows

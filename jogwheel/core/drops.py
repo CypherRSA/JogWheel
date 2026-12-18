@@ -321,14 +321,16 @@ def download_track(job, channel_id, video_id, dest_dir):
         tmp_path = Path(tmp_dir)
         raw_tpl = str(tmp_path / "%(id)s.%(ext)s")
         client_profiles = [
+            ["android_vr"],
             ["visionos", "web_safari"],
             ["mweb", "tv"],
+            ["ios", "web"],
         ]
         last_err = None
         raw_file = None
         for clients in client_profiles:
             ydl_opts = {
-                "format": "bestaudio/best",
+                "format": "bestaudio[ext=m4a]/bestaudio/best",
                 "outtmpl": raw_tpl,
                 "noplaylist": True,
                 "quiet": True,
@@ -342,6 +344,9 @@ def download_track(job, channel_id, video_id, dest_dir):
                 "extractor_args": {"youtube": {"player_client": clients}},
                 "progress_hooks": [_on_progress],
             }
+            cookie_file = platforms.config_dir() / "cookies.txt"
+            if cookie_file.is_file():
+                ydl_opts["cookiefile"] = str(cookie_file)
             try:
                 with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                     info = ydl.extract_info(watch_url, download=True)
@@ -359,6 +364,8 @@ def download_track(job, channel_id, video_id, dest_dir):
                 raise ValueError("This upload is DRM-protected by the rights holder and can't be downloaded.")
             if "403" in msg:
                 raise ValueError("YouTube blocked this stream (403 Forbidden). It may be DRM- or region-restricted.")
+            if "Sign in to confirm" in msg or "not a bot" in msg:
+                raise ValueError("YouTube asked to verify this network (often triggered by a VPN or shared IP). Disconnect any VPN or try again shortly.")
             raise ValueError(msg[:180] or "Download failed.")
 
         if not raw_file.is_file():

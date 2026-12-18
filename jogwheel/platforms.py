@@ -157,3 +157,13 @@ def ffmpeg_path():
         if cand.is_file():
             return str(cand)
     return shutil.which("ffmpeg")
+
+
+def ssl_context():
+    """Return an SSLContext backed by certifi's CA bundle when available."""
+    import ssl
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        return ssl.create_default_context()

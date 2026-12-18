@@ -108,7 +108,7 @@ def _get(url, timeout=20):
         raise UpdateError("Refusing a download address that isn't secure (https).")
     req = urllib.request.Request(url, headers={"User-Agent": f"JogWheel/{VERSION}",
                                                "Accept": "application/vnd.github+json"})
-    return urllib.request.urlopen(req, timeout=timeout)
+    return urllib.request.urlopen(req, timeout=timeout, context=platforms.ssl_context())
 
 
 def _fetch_json(url):
