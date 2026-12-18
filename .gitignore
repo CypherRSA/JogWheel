@@ -8,3 +8,5 @@ jogwheel.new/
 jogwheel.previous/
 jogwheel.failed/
 dist/
+build/
+packaging/windows/bin/

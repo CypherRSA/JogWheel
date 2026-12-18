@@ -55,3 +55,14 @@ Your own git checkout can't test it (by design). Instead:
 1. Publish `0.2.0` as above. Download its zip from GitHub and unzip it into a second folder.
 2. Run it there (`./install.sh`, then `./run.sh`).
 3. Publish `0.2.1`. In the second copy, Settings > Check for updates > Update now > Restart now.
+
+## Automatic multi-OS builds (one push for Linux, macOS, and Windows)
+1. Copy the contents of `~/.jogwheel-release.key` into a GitHub Actions repository secret named
+   `JOGWHEEL_RELEASE_KEY` (Settings > Secrets and variables > Actions > New repository secret).
+2. Bump `VERSION` in `jogwheel/version.py` and update `CHANGELOG.md`.
+3. Commit and push to `main`, then create and push the version tag:
+   git tag vX.Y.Z
+   git push origin vX.Y.Z
+4. GitHub Actions (`.github/workflows/release.yml`) automatically runs the test suite, builds and
+   signs `jogwheel-X.Y.Z.zip` (for Linux/macOS) and `JogWheel-Setup-X.Y.Z.exe` (one-click Windows
+   installer with bundled `ffmpeg.exe`), and attaches all four signed files to the GitHub Release.

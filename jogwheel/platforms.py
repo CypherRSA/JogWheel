@@ -120,3 +120,34 @@ def removable_drives():
     except Exception:
         pass
     return []  # android: needs Storage Access Framework, see docs/PORTING.md
+
+
+def is_frozen():
+    """True when running inside a PyInstaller / standalone executable bundle."""
+    return bool(getattr(sys, "frozen", False))
+
+
+def bundle_dir():
+    """Directory containing bundled resources (sys._MEIPASS when frozen, repo root otherwise)."""
+    if is_frozen():
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            return Path(meipass)
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent.parent
+
+
+def ffmpeg_path():
+    """Locate ffmpeg executable, preferring a bundled binary before system PATH."""
+    exe_name = "ffmpeg.exe" if OS == "windows" else "ffmpeg"
+    candidates = [
+        bundle_dir() / "bin" / exe_name,
+        bundle_dir() / exe_name,
+    ]
+    if is_frozen():
+        exe_dir = Path(sys.executable).resolve().parent
+        candidates.extend([exe_dir / "bin" / exe_name, exe_dir / exe_name])
+    for cand in candidates:
+        if cand.is_file():
+            return str(cand)
+    return shutil.which("ffmpeg")

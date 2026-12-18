@@ -30,6 +30,7 @@ from .version import GITHUB_REPO, VERSION
 
 API = "https://api.github.com/repos/{repo}/releases/latest"
 MAX_DOWNLOAD = 25 * 1024 * 1024
+MAX_INSTALLER_DOWNLOAD = 150 * 1024 * 1024
 MAX_UNPACKED = 100 * 1024 * 1024
 MAX_FILES = 3000
 SELFTEST_MODULES = ("jogwheel", "jogwheel.version", "jogwheel.server")
@@ -71,7 +72,13 @@ def app_root():
     return Path(__file__).resolve().parent.parent
 
 
+def is_windows_installer_mode():
+    return platforms.OS == "windows" and platforms.is_frozen()
+
+
 def can_self_update(root=None):
+    if is_windows_installer_mode():
+        return True
     root = Path(root or app_root())
     return not (root / ".git").exists() and os.access(root, os.W_OK)
 
@@ -150,7 +157,7 @@ def _download(url, dest, max_bytes, progress=None, retries=3):
 def check():
     """What's the latest release, and can this copy install it?"""
     base = {"current": VERSION, "configured": configured(), "signing_ready": signing_ready(),
-            "can_self_update": can_self_update(), "git_checkout": (app_root() / ".git").exists(),
+            "can_self_update": can_self_update(), "git_checkout": (not is_windows_installer_mode()) and (app_root() / ".git").exists(),
             "previous_failure": previous_failure(), "newer": False, "signed": False,
             "can_install": False, "blocked": None}
     if not base["configured"]:
@@ -163,12 +170,15 @@ def check():
     latest = data.get("tag_name", "")
     ver = latest.lstrip("vV")
     assets = {a.get("name"): a for a in data.get("assets", [])}
-    zip_a, sig_a = assets.get(f"jogwheel-{ver}.zip"), assets.get(f"jogwheel-{ver}.zip.sig")
+    win_mode = is_windows_installer_mode()
+    pkg_name = f"JogWheel-Setup-{ver}.exe" if win_mode else f"jogwheel-{ver}.zip"
+    pkg_a, sig_a = assets.get(pkg_name), assets.get(f"{pkg_name}.sig")
     newer = is_newer(latest)
-    info = {**base, "latest": latest, "newer": newer, "signed": bool(zip_a and sig_a),
+    info = {**base, "latest": latest, "newer": newer, "signed": bool(pkg_a and sig_a),
+            "installer_mode": win_mode,
             "notes": (data.get("body") or "")[:1500], "page": data.get("html_url"),
-            "size": (zip_a or {}).get("size"),
-            "zip": (zip_a or {}).get("browser_download_url"),
+            "size": (pkg_a or {}).get("size"),
+            "zip": (pkg_a or {}).get("browser_download_url"),
             "sig": (sig_a or {}).get("browser_download_url")}
     if newer:
         fail = base["previous_failure"]
@@ -319,7 +329,7 @@ class _Lock:
 def download_and_apply(job, info, root=None):
     """The whole safe-update pipeline. Raises UpdateError (readable) if anything is off."""
     root = Path(root or app_root())
-    if (root / ".git").exists():
+    if (not is_windows_installer_mode()) and (root / ".git").exists():
         raise UpdateError("This copy was installed with git. Run 'git pull' in the JogWheel folder instead.")
     if not signing_ready():
         raise UpdateError("Updates are switched off in this build because it has no signing key.")
@@ -340,7 +350,7 @@ def download_and_apply(job, info, root=None):
 
             job.update(5, 100, "Downloading the update")
             zip_path, sig_path = tmp / "update.zip", tmp / "update.sig"
-            _download(zip_url, zip_path, MAX_DOWNLOAD, dl)
+            _download(zip_url, zip_path, MAX_INSTALLER_DOWNLOAD if (info.get('installer_mode') or is_windows_installer_mode()) else MAX_DOWNLOAD, dl)
             _download(sig_url, sig_path, 4096)
 
             job.update(60, 100, "Checking the signature")
@@ -348,6 +358,26 @@ def download_and_apply(job, info, root=None):
                                       sig_path.read_text(encoding="utf-8", errors="ignore")):
                 raise UpdateError("The update's signature did not match, so it was NOT installed. "
                                   "Nothing on your computer was changed.")
+
+            if info.get("installer_mode") or is_windows_installer_mode():
+                if not is_newer(ver, VERSION):
+                    raise UpdateError("That isn't newer than what you have, so it was not installed.")
+                upd_dir = platforms.cache_dir() / "updates"
+                upd_dir.mkdir(parents=True, exist_ok=True)
+                exe_dest = upd_dir / f"JogWheel-Setup-{ver}.exe"
+                shutil.copy2(zip_path, exe_dest)
+                _state("pending_installer.json").write_text(
+                    json.dumps({"path": str(exe_dest), "version": ver, "time": time.time()}),
+                    encoding="utf-8",
+                )
+                clear_failure()
+                job.update(100, 100, "Ready to install on restart")
+                return {
+                    "from": VERSION,
+                    "to": ver,
+                    "installer": str(exe_dest),
+                    "restart_supported": True,
+                }
 
             job.update(70, 100, "Unpacking")
             stage = tmp / "stage"
@@ -366,3 +396,20 @@ def download_and_apply(job, info, root=None):
             return result
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+
+def launch_pending_installer():
+    """If a verified Windows installer was staged, launch it and return True."""
+    state_file = _state("pending_installer.json")
+    data = _read_json(state_file)
+    if not data:
+        return False
+    state_file.unlink(missing_ok=True)
+    exe = Path(str(data.get("path") or ""))
+    if not exe.is_file():
+        return False
+    try:
+        subprocess.Popen([str(exe), "/SILENT"], close_fds=True)
+        return True
+    except OSError:
+        return False

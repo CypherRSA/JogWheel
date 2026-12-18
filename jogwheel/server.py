@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
 from . import config, debug, exporters, jobs, platforms, updater, version
-from .core import analysis, drops, library, ordering
+from .core import analysis, drops, feedback, library, ordering
 
 UI_DIR = Path(__file__).parent / "ui"
 DATA_DIR = Path(__file__).parent / "data"
@@ -570,8 +570,22 @@ class Handler(BaseHTTPRequestHandler):
             if not info.get("can_install"):
                 raise ValueError(updater.BLOCKED_MESSAGES.get(info.get("blocked"), "There is no update to install."))
             return {"job": jobs.start(lambda j: updater.download_and_apply(j, info), kind="update").id}
+        if route == "feedback":
+            if method == "POST":
+                return feedback.submit_feedback(
+                    body.get("category", "bug"),
+                    body.get("title", ""),
+                    body.get("details", ""),
+                    body.get("contact", ""),
+                    bool(body.get("include_diagnostics", True)),
+                )
+            return feedback.status()
         if route == "restart" and method == "POST":
             return _request_restart()
+        if route == "quit" and method == "POST":
+            if _HTTPD:
+                threading.Timer(0.25, _HTTPD.shutdown).start()
+            return {"quitting": True}
         raise ValueError("Unknown request.")
 
     def do_GET(self):
@@ -604,4 +618,6 @@ def serve(port=8765, open_browser=True):
         print("\nBye.")
     finally:
         httpd.server_close()
+    if _RESTART["wanted"] and updater.launch_pending_installer():
+        return 0
     return RESTART_CODE if _RESTART["wanted"] else 0

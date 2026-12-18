@@ -79,7 +79,7 @@ def diagnostics():
         "cache_dir": str(cdir),
         "cache_bytes": total_bytes,
         "cache_files": cache_files,
-        "ffmpeg": shutil.which("ffmpeg") or "",
+        "ffmpeg": platforms.ffmpeg_path() or "",
         "yt_dlp": _ytdlp_path(),
         "debug_mode": enabled(),
         "log_tail": tail_log(80),

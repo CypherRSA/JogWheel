@@ -263,8 +263,9 @@ def _safe_filename(name):
 
 def _convert_to_mp3(raw_file, mp3_file, title, artist, quality="0"):
     import subprocess
+    ffmpeg_bin = platforms.ffmpeg_path() or "ffmpeg"
     cmd = [
-        "ffmpeg", "-y", "-i", str(raw_file),
+        ffmpeg_bin, "-y", "-i", str(raw_file),
         "-vn", "-codec:a", "libmp3lame", "-q:a", str(quality or "0"),
         "-metadata", f"title={title}",
         "-metadata", f"artist={artist}",
@@ -287,8 +288,11 @@ def download_track(job, channel_id, video_id, dest_dir):
         raise ValueError("That track isn't in this approved creator's catalog.")
 
     yt_dlp = _import_ytdlp()
-    if not shutil.which("ffmpeg"):
-        raise ValueError("ffmpeg is required to save tracks as MP3: sudo apt install ffmpeg")
+    if not platforms.ffmpeg_path():
+        hint = ("Reinstall JogWheel or install ffmpeg and add it to PATH."
+                if platforms.OS == "windows"
+                else "ffmpeg is required to save tracks as MP3: sudo apt install ffmpeg")
+        raise ValueError(f"ffmpeg is required to save tracks as MP3. {hint}")
 
     cfg = config.load()
     mp3_q = str(cfg.get("mp3_quality") or "0")

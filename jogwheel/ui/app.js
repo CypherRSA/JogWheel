@@ -701,11 +701,41 @@ async function pageSettings() {
         <div style="margin-top:4px"><button class="btn" data-act="save-folders">Save folders</button></div>
       </div>
     </div>
-    <div class="st-card" style="margin-top:16px">
-      <div class="st-head"><h2>Updates</h2><span class="tag" style="color:var(--amber);border-color:rgba(245,182,58,.4)">v${esc(state.version)}</span></div>
-      <p class="muted" style="margin:0">Signed releases are verified automatically before anything is installed.</p>
-      <div><button class="btn" data-act="check-update">Check for updates</button></div>
-      <div id="upd"></div>
+    <div class="st-grid" style="margin-top:16px">
+      <div class="st-card">
+        <div class="st-head"><h2>Updates</h2><span class="tag" style="color:var(--amber);border-color:rgba(245,182,58,.4)">v${esc(state.version)}</span></div>
+        <p class="muted" style="margin:0">Signed releases are verified automatically before anything is installed.</p>
+        <div><button class="btn" data-act="check-update">Check for updates</button></div>
+        <div id="upd"></div>
+      </div>
+      <form class="st-card" data-form="feedback">
+        <div class="st-head"><h2>Feedback &amp; bug reports</h2><span class="tag">No account needed</span></div>
+        <p class="muted" style="margin:0">Found a bug or have an idea? Send a report straight from JogWheel.</p>
+        <label class="field"><span>Type</span>
+          <select id="fb-cat" class="st-sel">
+            <option value="bug">Bug report</option>
+            <option value="suggestion">Feature suggestion</option>
+          </select>
+        </label>
+        <label class="field"><span>Summary</span>
+          <input type="text" id="fb-title" maxlength="120" placeholder="Short description of the bug or idea" required>
+        </label>
+        <label class="field"><span>Details</span>
+          <textarea id="fb-details" rows="3" maxlength="4000" placeholder="What happened, what you expected, or how it would help your sets" style="background:#081620;color:inherit;border:1px solid #2B5166;border-radius:10px;padding:10px 12px;width:100%;font:inherit;resize:vertical" required></textarea>
+        </label>
+        <label class="field"><span>Reply email or handle (optional)</span>
+          <input type="text" id="fb-contact" maxlength="120" placeholder="So we can follow up if needed">
+        </label>
+        <label class="checkrow">
+          <input type="checkbox" id="fb-diag" checked>
+          <span><b>Include system diagnostics</b><br><small class="muted">Attaches OS, JogWheel version, and recent errors with your username masked.</small></span>
+        </label>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn" type="submit" id="fb-send-btn">Send report</button>
+          <button class="btn ghost" type="button" data-act="copy-feedback">Copy report</button>
+        </div>
+        <div id="fb-msg"></div>
+      </form>
     </div>`;
 
   const advHtml = `<div class="st-grid">
@@ -1229,6 +1259,25 @@ const actions = {
     } catch (err) { toast(err.message); }
     e.busy = false; refreshExport();
   },
+  async "copy-feedback"() {
+    const cat = ($("#fb-cat") && $("#fb-cat").value === "suggestion") ? "Feature suggestion" : "Bug report";
+    const title = ($("#fb-title") ? $("#fb-title").value.trim() : "") || "JogWheel report";
+    const details = $("#fb-details") ? $("#fb-details").value.trim() : "";
+    const contact = $("#fb-contact") ? $("#fb-contact").value.trim() : "";
+    const incDiag = $("#fb-diag") ? $("#fb-diag").checked : true;
+    let diag = "";
+    if (incDiag) {
+      const st = await api("feedback").catch(() => ({ diagnostics: "" }));
+      diag = st.diagnostics || "";
+    }
+    const text = `[${cat}] ${title}\n\n${details}${contact ? "\n\nContact: " + contact : ""}${diag ? "\n\n--- Diagnostics ---\n" + diag : ""}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      toast("Report copied to clipboard.");
+    } catch (_) {
+      toast("Could not copy automatically. Select and copy the text manually.");
+    }
+  },
   async "check-update"() {
     const box = $("#upd"); box.innerHTML = '<p class="muted">Checking</p>';
     try { state.update = await api("update/check"); box.innerHTML = updateHtml(state.update); }
@@ -1310,6 +1359,29 @@ document.addEventListener("submit", async (ev) => {
   ev.preventDefault();
   try {
     state.profile = await api("profile", { dj_name: $("#dj").value, city: $("#city").value, country: $("#country").value });
+    if (form.dataset.form === "feedback") {
+      const btn = $("#fb-send-btn"), box = $("#fb-msg");
+      const payload = {
+        category: $("#fb-cat").value,
+        title: $("#fb-title").value.trim(),
+        details: $("#fb-details").value.trim(),
+        contact: $("#fb-contact").value.trim(),
+        include_diagnostics: $("#fb-diag").checked,
+      };
+      if (btn) btn.disabled = true;
+      if (box) box.innerHTML = '<p class="muted">Sending report...</p>';
+      try {
+        await api("feedback", payload);
+        $("#fb-title").value = "";
+        $("#fb-details").value = "";
+        if (box) box.innerHTML = '<p style="color:var(--lagoon)"><b>Report sent. Thank you for helping improve JogWheel.</b></p>';
+      } catch (err) {
+        if (box) box.innerHTML = `<p style="color:var(--coral)">${esc(err.message)}</p>`;
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+      return;
+    }
     if (form.dataset.form === "welcome") location.hash = "#/home"; else toast("Saved.");
     if (form.dataset.form === "profile") render();
   } catch (e) { toast(e.message); }
