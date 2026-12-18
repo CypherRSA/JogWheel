@@ -22,6 +22,7 @@ async function poll(id, onTick) {
     onTick && onTick(j);
     if (j.status === "done") return j.result;
     if (j.status === "error") throw new Error(j.error);
+    if (j.status === "cancelled") throw new Error("Cancelled.");
     await sleep(400);
   }
 }
@@ -40,8 +41,10 @@ let state = null;
 const ss = { phase: "pick", folder: "", view: null, progress: null, drives: null, job: null, ready: false,
   exp: { format: "m3u8", destPick: "", dest: "", copy: true, name: "", busy: false, progress: null, result: null } };
 const find = { q: "", data: null };
-const drops = { registry: null, activeId: null, catalog: null, loading: false, filter: "", dest: "", jobs: {}, downloaded: new Set() };
+const drops = { registry: null, activeId: null, catalog: null, catalogs: {}, loading: false, filter: "", dest: "", jobs: {}, downloaded: new Set(), files: {} };
 let updateChecked = false;
+let pendingScrollPlayKey = "";
+const navHistory = [];
 
 /* ------------------------------------------------------------ pieces */
 const wheel = (cls = "") => `<svg class="wheel ${cls}" viewBox="0 0 200 200" role="img" aria-label="Jog wheel"><g class="platter">
@@ -68,7 +71,7 @@ let railPinned = localStorage.getItem("jw_rail_pinned") === "1";
 
 const NAV = [["home", "Home"], ["setsorter", "SetSorter"], ["library", "Library"], ["musiclog", "Music log", "Soon"], ["find", "Find music"], ["settings", "Settings"]];
 const lib = { tab: "sets", sets: null, tracks: null, q: "", picked: new Set() };
-const player = { path: "", title: "" };
+const player = { path: "", url: "", key: "", badge: "", title: "", origin: "", originChannel: "" };
 const SHARED_CSS = `<style>
   .jw-ico{display:inline-flex;align-items:center;justify-content:center;color:var(--amber);flex-shrink:0}
   .jw-ico svg{width:100%;height:100%}
@@ -98,45 +101,84 @@ const SHARED_CSS = `<style>
   .jw-deck-meta{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:12px;color:var(--mist);margin-top:5px}
   .jw-deck-btns{display:flex;align-items:center;gap:8px}
   @media(max-width:640px){.jw-deck{grid-template-columns:1fr;gap:12px}}
+  .jw-float-stack{position:fixed;right:18px;bottom:18px;z-index:45;display:flex;flex-direction:column;gap:10px;width:min(380px,calc(100vw - 32px));pointer-events:none}
+  .jw-float-card{pointer-events:auto;box-sizing:border-box;overflow:hidden;background:linear-gradient(160deg,#112B3D 0%,#091822 100%);border:1px solid rgba(245,182,58,.48);border-radius:14px;padding:12px 14px;box-shadow:0 14px 32px rgba(4,12,18,.55)}
+  .jw-float-card .bar{width:100%;max-width:100%}
+  .jw-float-deck{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px}
+  .jw-float-deck .jw-platter,.jw-float-deck .jw-platter svg{width:40px;height:40px}
+  tr.jw-row-playing td{background:rgba(245,182,58,.11)}
+  tr.jw-row-playing td:first-child{box-shadow:inset 3px 0 0 var(--amber)}
+  .jw-top-back{position:fixed;top:14px;left:76px;z-index:44;display:inline-flex;align-items:center;gap:6px;background:rgba(13,34,48,.94);backdrop-filter:blur(6px);border:1px solid #2B5166;border-radius:999px;padding:6px 13px;box-shadow:0 8px 22px rgba(4,12,18,.45);transition:opacity .15s,transform .15s}
+  .shell.pinned ~ .jw-top-back,.jw-top-back.rail-pinned{left:226px}
+  @media(max-width:640px){.jw-top-back,.jw-top-back.rail-pinned{left:14px;top:auto;bottom:18px}}
 </style>`;
 const fmtTime = (sec) => {
   if (!Number.isFinite(sec) || sec < 0) return "00:00";
   const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
   return String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
 };
-function playerHtml() {
-  if (!player.path) return "";
-  const src = `/api/audio?t=${encodeURIComponent(TOKEN)}&path=${encodeURIComponent(player.path)}`;
-  return `<div class="jw-deck playing" id="jw-deck">
-    <div class="jw-platter spin" id="jw-platter">${brandMark}</div>
+function currentRoute() {
+  return (location.hash || "#/home").replace(/^#\//, "").split("?")[0] || "home";
+}
+function currentScreen() {
+  const r = currentRoute();
+  return r === "find" && drops.activeId ? "find:" + drops.activeId : r;
+}
+function playerSrc() {
+  return player.url || (player.path ? `/api/audio?t=${encodeURIComponent(TOKEN)}&path=${encodeURIComponent(player.path)}` : "");
+}
+function deckInnerHtml(floating = false) {
+  const au = document.getElementById("jw-audio");
+  const playing = au ? (!au.paused && !au.ended) : true;
+  const pct = au && au.duration > 0 ? Math.min(100, (au.currentTime / au.duration) * 100) : 0;
+  const curTxt = au ? fmtTime(au.currentTime) : "00:00";
+  const durTxt = au && Number.isFinite(au.duration) ? fmtTime(au.duration) : "--:--";
+  return `<div class="jw-platter ${playing ? "spin" : ""}" id="jw-platter">${brandMark}</div>
     <div style="min-width:0">
       <div style="display:flex;align-items:center;gap:6px;min-width:0">
-        <b style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(player.title)}</b>
+        <b style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:${floating ? "13px" : "inherit"}">${esc(player.title)}</b>
+        ${player.badge && !floating ? `<span class="tag" style="flex-shrink:0">${esc(player.badge)}</span>` : ""}
         <span class="jw-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
       </div>
-      <div class="jw-scrub" id="jw-scrub" role="slider" aria-label="Seek" tabindex="0"><div class="jw-scrub-fill" id="jw-scrub-fill"></div></div>
-      <div class="jw-deck-meta"><span class="num" id="jw-cur">00:00</span><span class="num" id="jw-dur">--:--</span></div>
+      <div class="jw-scrub" id="jw-scrub" role="slider" aria-label="Seek" tabindex="0"><div class="jw-scrub-fill" id="jw-scrub-fill" style="width:${pct}%"></div></div>
+      <div class="jw-deck-meta"><span class="num" id="jw-cur">${curTxt}</span><span class="num" id="jw-dur">${durTxt}</span></div>
     </div>
     <div class="jw-deck-btns">
-      <button class="btn small" type="button" data-act="toggle-audio" id="jw-playbtn">Pause</button>
-      <button class="btn ghost small" type="button" data-act="stop-preview">Close</button>
-    </div>
-    <audio id="jw-audio" preload="metadata" autoplay src="${src}"></audio>
-  </div>`;
+      ${floating && player.origin ? `<button class="btn ghost small" type="button" data-act="jump-player-origin" title="Back to track list" style="padding:5px 8px">Back</button>` : ""}
+      <button class="btn small" type="button" data-act="toggle-audio" id="jw-playbtn" style="${floating ? "padding:5px 10px" : ""}">${playing ? "Pause" : "Play"}</button>
+      <button class="btn ghost small" type="button" data-act="stop-preview" style="${floating ? "padding:5px 8px" : ""}">Close</button>
+    </div>`;
 }
-function wireAudioDeck() {
-  const au = $("#jw-audio");
-  if (!au) return;
-  const deck = $("#jw-deck"), plat = $("#jw-platter"), fill = $("#jw-scrub-fill");
-  const cur = $("#jw-cur"), dur = $("#jw-dur"), btn = $("#jw-playbtn"), scrub = $("#jw-scrub");
+function playerHtml() {
+  if (!playerSrc() || currentScreen() !== player.origin) return "";
+  const au = document.getElementById("jw-audio");
+  const playing = au ? (!au.paused && !au.ended) : true;
+  return `<div class="jw-deck ${playing ? "playing" : ""}" id="jw-deck">${deckInnerHtml(false)}</div>`;
+}
+function ensureAudioEl() {
+  let au = document.getElementById("jw-audio");
+  if (au) return au;
+  au = document.createElement("audio");
+  au.id = "jw-audio";
+  au.preload = "metadata";
+  au.style.display = "none";
   const syncState = () => {
     const on = !au.paused && !au.ended;
+    const deck = document.getElementById("jw-deck");
+    const plat = document.getElementById("jw-platter");
+    const btn = document.getElementById("jw-playbtn");
     if (deck) deck.classList.toggle("playing", on);
     if (plat) plat.classList.toggle("spin", on);
     if (btn) btn.textContent = on ? "Pause" : "Play";
   };
-  au.addEventListener("loadedmetadata", () => { if (dur) dur.textContent = fmtTime(au.duration); });
+  au.addEventListener("loadedmetadata", () => {
+    const dur = document.getElementById("jw-dur");
+    if (dur) dur.textContent = fmtTime(au.duration);
+  });
   au.addEventListener("timeupdate", () => {
+    const cur = document.getElementById("jw-cur");
+    const dur = document.getElementById("jw-dur");
+    const fill = document.getElementById("jw-scrub-fill");
     if (cur) cur.textContent = fmtTime(au.currentTime);
     if (dur && Number.isFinite(au.duration)) dur.textContent = fmtTime(au.duration);
     if (fill && au.duration > 0) fill.style.width = Math.min(100, (au.currentTime / au.duration) * 100) + "%";
@@ -144,8 +186,92 @@ function wireAudioDeck() {
   au.addEventListener("play", syncState);
   au.addEventListener("pause", syncState);
   au.addEventListener("ended", syncState);
-  au.addEventListener("error", () => { toast("Could not play this audio file."); syncState(); });
-  if (scrub) {
+  au.addEventListener("error", () => {
+    if (au.dataset.activeSrc) toast("Could not play this audio file.");
+    syncState();
+  });
+  document.body.appendChild(au);
+  return au;
+}
+function renderFloatingHost() {
+  let host = document.getElementById("jw-float-host");
+  if (!host) {
+    host = document.createElement("div");
+    host.id = "jw-float-host";
+    host.className = "jw-float-stack";
+    document.body.appendChild(host);
+  }
+  const route = currentRoute();
+  const src = playerSrc();
+  const showFloatPlayer = Boolean(src) && route !== "welcome" && currentScreen() !== player.origin;
+  const au = document.getElementById("jw-audio");
+  const playing = au ? (!au.paused && !au.ended) : true;
+  const deckHtml = showFloatPlayer
+    ? `<div class="jw-float-card jw-float-deck jw-deck ${playing ? "playing" : ""}" id="jw-deck" style="margin:0">${deckInnerHtml(true)}</div>`
+    : "";
+  const active = Object.values(drops.jobs).filter((j) => j.status === "running");
+  const activeCid = active[0]?.channelId || "";
+  const showFloatDl = active.length > 0 && route !== "welcome" && currentScreen() !== "find:" + activeCid;
+  let dlHtml = "";
+  if (showFloatDl) {
+    const avg = Math.round(active.reduce((s, j) => s + j.pct, 0) / active.length);
+    const label = active.length === 1
+      ? `${dropStageLabel(active[0])} · ${esc(active[0].title || "Track")} (${avg}%)`
+      : `Downloading ${active.length} tracks (${avg}% overall)`;
+    dlHtml = `<div class="jw-float-card" id="dl-float">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">
+        <span class="fine" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ice)">${label}</span>
+        ${activeCid ? `<button class="btn ghost small" type="button" data-act="jump-dl-channel" data-cid="${esc(activeCid)}" style="padding:3px 8px;flex-shrink:0">Open</button>` : ""}
+      </div>
+      <div class="bar" style="margin:0"><i style="width:${Math.max(8, avg)}%"></i></div>
+    </div>`;
+  }
+  host.innerHTML = deckHtml + dlHtml;
+  updateTopBackButton();
+}
+function updateTopBackButton() {
+  let btnWrap = document.getElementById("jw-top-back");
+  const route = currentRoute();
+  if (route === "welcome") {
+    if (btnWrap) btnWrap.remove();
+    return;
+  }
+  const hdr = document.querySelector("main.page > header");
+  const scrolledPast = hdr ? hdr.getBoundingClientRect().bottom < 0 : window.scrollY > 140;
+  const inChannel = route === "find" && Boolean(drops.activeId);
+  if (!scrolledPast) {
+    if (btnWrap) btnWrap.remove();
+    return;
+  }
+  if (!btnWrap) {
+    btnWrap = document.createElement("div");
+    btnWrap.id = "jw-top-back";
+    document.body.appendChild(btnWrap);
+  }
+  btnWrap.className = "jw-top-back" + (railPinned ? " rail-pinned" : "");
+  const backAct = inChannel ? "drop-back" : "nav-back";
+  const backLabel = inChannel ? "← Back to Find music" : "← Back";
+  btnWrap.innerHTML = `<button class="btn ghost small" type="button" data-act="${backAct}" style="border:0;padding:2px 4px">${backLabel}</button><span style="color:#2B5166">|</span><button class="btn ghost small" type="button" data-act="scroll-top" title="Scroll to top" style="border:0;padding:2px 4px">Top</button>`;
+}
+function wireAudioDeck() {
+  const au = ensureAudioEl();
+  const nextSrc = playerSrc();
+  if (!nextSrc) {
+    if (au.dataset.activeSrc) {
+      au.pause();
+      au.removeAttribute("src");
+      au.load();
+      delete au.dataset.activeSrc;
+    }
+  } else if (au.dataset.activeSrc !== nextSrc) {
+    au.dataset.activeSrc = nextSrc;
+    au.src = nextSrc;
+    au.play().catch(() => {});
+  }
+  renderFloatingHost();
+  const scrub = document.getElementById("jw-scrub");
+  if (scrub && !scrub.dataset.wired) {
+    scrub.dataset.wired = "1";
     scrub.addEventListener("click", (e) => {
       if (!au.duration) return;
       const r = scrub.getBoundingClientRect();
@@ -251,7 +377,7 @@ function rowHtml(r) {
   const est = (src, v, what) => (src === "detected" ? `<span class="est" title="${what} estimated from the audio (~70–80% accuracy), so it may be off">${v}</span>` : src === "saved" ? `<span class="est" style="border-bottom-color:var(--amber)" title="${what} estimated from audio and written to file">${v}</span>` : v);
   const key = r.key ? est(r.key_src, esc(r.key), "Key") : "?";
   const bpm = r.bpm ? est(r.bpm_src, Math.round(r.bpm), "BPM") : "?";
-  return `<tr draggable="true" data-pos="${r.pos}"><td class="pos num">${r.pos}</td>
+  return `<tr draggable="true" data-pos="${r.pos}" data-play-key="${esc(r.path)}" class="${player.key === r.path ? "jw-row-playing" : ""}"><td class="pos num">${r.pos}</td>
     <td class="title"><b>${esc(r.name)}</b>${r.artist ? `<small>${esc(r.artist)}</small>` : ""}</td>
     <td class="num">${key}</td><td class="num">${bpm}</td>
     <td class="num"><span class="ebar"><i style="width:${Math.round(r.energy * 100)}%"></i></span>${Math.round(1 + 9 * r.energy)}</td>
@@ -315,25 +441,44 @@ async function loadDrives() {
 /* ---- Find music & Artist drops */
 function searchHref(src, q) { return q && src.search ? src.search.replace("{q}", encodeURIComponent(q)) : src.url; }
 
+function dropStageLabel(j) {
+  const m = (j.msg || "").toLowerCase();
+  if (m.startsWith("waiting")) return "Queued";
+  if (m.startsWith("converting")) return "Converting";
+  if (m.startsWith("starting")) return "Starting";
+  return "Downloading";
+}
 function dropActHtml(vid) {
   const j = drops.jobs[vid];
   if (j && j.status === "running") {
-    return `<div style="display:inline-flex;align-items:center;gap:8px;min-width:140px">
-      <div class="bar" style="width:84px;margin:0"><i style="width:${j.pct}%"></i></div>
-      <span class="fine">${j.pct}%</span>
+    const stage = dropStageLabel(j);
+    const tone = stage === "Converting" ? "color:var(--amber)" : "";
+    return `<div style="display:inline-flex;align-items:center;gap:8px;justify-content:flex-end;flex-wrap:wrap">
+      <span class="fine" style="${tone}">${stage} · ${j.pct}%</span>
+      <div class="bar" style="width:74px;margin:0"><i style="width:${j.pct}%"></i></div>
+      ${j.jobId ? `<button class="btn ghost small" data-act="drop-cancel" data-vid="${esc(vid)}" title="Cancel download" style="padding:2px 7px">×</button>` : ""}
     </div>`;
   }
+  const activeKey = "drop:" + vid;
+  const isPlaying = player.key === activeKey;
   if (drops.downloaded.has(vid)) {
-    return `<span class="tag" style="color:var(--lagoon);border-color:var(--lagoon)">Downloaded</span> <button class="btn ghost small" data-act="drop-dl" data-vid="${esc(vid)}" title="Download again">↻</button>`;
+    const fpath = drops.files[vid] || "";
+    const playBtn = fpath
+      ? `<button class="btn ghost small" data-act="drop-play" data-vid="${esc(vid)}">${isPlaying ? "Stop" : "Play"}</button> `
+      : "";
+    return `${playBtn}<span class="tag" style="color:var(--lagoon);border-color:var(--lagoon)">Downloaded</span> <button class="btn ghost small" data-act="drop-dl" data-vid="${esc(vid)}" title="Download again">↻</button>`;
   }
-  return `<button class="btn small" data-act="drop-dl" data-vid="${esc(vid)}">Download MP3</button>`;
+  return `<button class="btn ghost small" data-act="drop-preview" data-vid="${esc(vid)}">${isPlaying ? "Stop" : "Preview"}</button> <button class="btn small" data-act="drop-dl" data-vid="${esc(vid)}">Download MP3</button>`;
 }
 function dropRowsHtml(shown) {
-  return shown.map((t) => `<tr>
-    <td class="title"><b>${esc(t.title)}</b></td>
-    <td class="num muted">${fmtDur(t.duration)}</td>
-    <td class="acts" id="dact-${esc(t.id)}">${dropActHtml(t.id)}</td>
-  </tr>`).join("");
+  return shown.map((t) => {
+    const pk = "drop:" + t.id;
+    return `<tr data-play-key="${esc(pk)}" class="${player.key === pk ? "jw-row-playing" : ""}">
+      <td class="title"><b>${esc(t.title)}</b></td>
+      <td class="num muted">${fmtDur(t.duration)}</td>
+      <td class="acts" id="dact-${esc(t.id)}">${dropActHtml(t.id)}</td>
+    </tr>`;
+  }).join("");
 }
 function updateDropProgressUI(vid) {
   if (vid) {
@@ -341,6 +486,7 @@ function updateDropProgressUI(vid) {
     if (cell) cell.innerHTML = dropActHtml(vid);
   }
   const active = Object.values(drops.jobs).filter((j) => j.status === "running");
+  renderFloatingHost();
   const wrap = $("#dl-overall");
   if (!wrap) return;
   if (!active.length) {
@@ -354,6 +500,7 @@ function updateDropProgressUI(vid) {
   if (msg) msg.textContent = active.length === 1
     ? `${active[0].msg} (${avg}%)`
     : `Downloading ${active.length} tracks (${avg}% overall)`;
+  renderFloatingHost();
 }
 async function pageFind() {
   if (!find.data) find.data = await api("sources");
@@ -362,10 +509,31 @@ async function pageFind() {
   if (drops.activeId) {
     const ch = drops.registry.channels.find((c) => c.id === drops.activeId);
     if (!ch) { drops.activeId = null; return pageFind(); }
+    if (!drops.catalog && drops.catalogs[ch.id]) {
+      drops.catalog = drops.catalogs[ch.id];
+    }
+    if (!drops.catalog && !drops.loading) {
+      drops.loading = true;
+      Promise.all([
+        api("drops/channel?id=" + encodeURIComponent(ch.id)),
+        api("drops/downloaded?id=" + encodeURIComponent(ch.id) + "&dest=" + encodeURIComponent(drops.dest)).catch(() => ({ downloaded: [], files: {} })),
+      ]).then(([cat, dlInfo]) => {
+        drops.catalog = cat;
+        drops.catalogs[ch.id] = cat;
+        drops.downloaded = new Set(dlInfo.downloaded || []);
+        drops.files = dlInfo.files || {};
+      }).catch((e) => toast(e.message)).finally(() => {
+        drops.loading = false;
+        if (currentRoute() === "find") render();
+      });
+    }
     const cat = drops.catalog;
     const q = drops.filter.trim().toLowerCase();
     const list = cat ? cat.tracks.filter((t) => !q || t.title.toLowerCase().includes(q)) : [];
-    const shown = list.slice(0, 150);
+    const activeVid = player.key.startsWith("drop:") ? player.key.slice(5) : "";
+    const activeIdx = activeVid ? list.findIndex((t) => t.id === activeVid) : -1;
+    const limit = activeIdx >= 150 ? activeIdx + 20 : 150;
+    const shown = list.slice(0, limit);
 
     return `<header><button class="btn ghost small" data-act="drop-back">← Back to Find music</button></header>
       <section class="hero" style="align-items:center">
@@ -380,6 +548,7 @@ async function pageFind() {
         <div><button class="btn ghost small" data-act="drop-refresh" ${drops.loading ? "disabled" : ""}>${drops.loading ? "Loading…" : "Refresh catalog"}</button></div>
       </section>
       <div id="dl-overall" class="working" style="display:none;padding:12px 0"><div class="bar"><i id="dlbar" style="width:10%"></i></div><p id="dlmsg" class="fine"></p></div>
+      ${playerHtml()}
       ${drops.loading && !cat ? `<p class="muted">Loading uploads from ${esc(ch.name)}… (first load can take ~20s for big catalogs)</p>` : `
       <div class="summary">
         <label class="field" style="flex:1;max-width:420px"><span>Filter ${cat ? cat.count : 0} uploads</span>
@@ -481,7 +650,7 @@ async function pageLibrary() {
     <div class="links"><button class="btn small" data-act="lib-load" data-id="${esc(s.id)}">Open in SetSorter</button><button class="btn ghost small" data-act="lib-del" data-id="${esc(s.id)}">Delete</button></div>
   </article>`).join("")}</div>` : `<div class="jw-card" style="margin-top:16px"><h3>No saved sets yet</h3><p class="muted">Build a set in SetSorter and click <b>Save set</b> to keep it here.</p><div><a class="btn" href="#/setsorter">Go to SetSorter</a></div></div>`;
   const tracksHtml = `<div class="jw-bar" style="display:flex;justify-content:space-between;align-items:end;gap:12px;flex-wrap:wrap"><label class="field" style="flex:1;max-width:440px"><span>Filter ${tracks.length} analysed tracks</span><input type="text" data-bind="lib.q" value="${esc(lib.q)}" placeholder="Search title or artist…"></label><button class="btn small" data-act="lib-build" ${lib.picked.size < 2 ? "disabled" : ""}>Build set (${lib.picked.size})</button></div>
-    <div class="tablewrap" style="margin-top:14px"><table><thead><tr><th></th><th>Track</th><th>Key</th><th>BPM</th><th></th></tr></thead><tbody>${tracks.slice(0, 150).map((t) => `<tr><td><input type="checkbox" data-act="lib-pick" data-path="${esc(t.path)}" ${lib.picked.has(t.path) ? "checked" : ""}></td><td class="title"><b>${esc(t.name)}</b></td><td class="num">${esc(t.key || "?")}</td><td class="num">${t.bpm ? Math.round(t.bpm) : "?"}</td><td class="acts"><button class="btn ghost small" data-act="preview" data-path="${esc(t.path)}" data-title="${esc(t.name)}">${player.path === t.path ? "Stop" : "Play"}</button></td></tr>`).join("")}</tbody></table></div>`;
+    <div class="tablewrap" style="margin-top:14px"><table><thead><tr><th></th><th>Track</th><th>Key</th><th>BPM</th><th></th></tr></thead><tbody>${tracks.slice(0, 150).map((t) => `<tr data-play-key="${esc(t.path)}" class="${player.key === t.path ? "jw-row-playing" : ""}"><td><input type="checkbox" data-act="lib-pick" data-path="${esc(t.path)}" ${lib.picked.has(t.path) ? "checked" : ""}></td><td class="title"><b>${esc(t.name)}</b></td><td class="num">${esc(t.key || "?")}</td><td class="num">${t.bpm ? Math.round(t.bpm) : "?"}</td><td class="acts"><button class="btn ghost small" data-act="preview" data-path="${esc(t.path)}" data-title="${esc(t.name)}">${player.path === t.path ? "Stop" : "Play"}</button></td></tr>`).join("")}</tbody></table></div>`;
   return `<header style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><h1>Library</h1><p class="muted" style="margin-top:4px">Saved sets and every track JogWheel has analysed.</p></div><div class="seg"><button class="${lib.tab === "sets" ? "on" : ""}" data-act="lib-tab" data-tab="sets">Saved sets</button><button class="${lib.tab === "tracks" ? "on" : ""}" data-act="lib-tab" data-tab="tracks">My tracks</button></div></header>
     ${playerHtml()}
     ${lib.tab === "sets" ? setsHtml : tracksHtml}`;
@@ -610,14 +779,29 @@ async function pageSettings() {
 
 /* ------------------------------------------------------------ router */
 async function render() {
-  const route = (location.hash || "#/home").replace(/^#\//, "").split("?")[0] || "home";
+  const hash = location.hash || "#/home";
+  const route = hash.replace(/^#\//, "").split("?")[0] || "home";
   if (!state.profile.onboarded && route !== "welcome") { location.hash = "#/welcome"; return; }
+  if (route !== "welcome" && navHistory[navHistory.length - 1] !== hash) {
+    navHistory.push(hash);
+    if (navHistory.length > 25) navHistory.shift();
+  }
   const pages = { welcome: pageWelcome, home: pageHome, setsorter: pageSetsorter, library: pageLibrary, musiclog: pageMusicLog, find: pageFind, settings: pageSettings };
   const y = window.scrollY;
   const html = await (pages[route] || pageHome)();
   $("#app").innerHTML = route === "welcome" ? html : shell(route, html);
   wireAudioDeck();
-  window.scrollTo(0, y);
+  if (pendingScrollPlayKey) {
+    const row = Array.from(document.querySelectorAll("tr[data-play-key]")).find((el) => el.dataset.playKey === pendingScrollPlayKey);
+    if (row) {
+      pendingScrollPlayKey = "";
+      requestAnimationFrame(() => row.scrollIntoView({ behavior: "smooth", block: "center" }));
+    } else {
+      window.scrollTo(0, y);
+    }
+  } else {
+    window.scrollTo(0, y);
+  }
   if (route === "setsorter") ss.ready = false;
   paintJob();
   if (route === "welcome") requestAnimationFrame(() => $(".wheel")?.classList.add("once"));
@@ -745,9 +929,78 @@ const actions = {
     try { ss.job = await api("jobs/" + ss.job.id + "/cancel", {}); paintJob(); toast("Stopping after the current track.", true); } catch (e) { toast(e.message); }
   },
   "dismiss-ready": () => { ss.ready = false; paintJob(); },
-  preview(el) { const p = el.dataset.path; player.path = player.path === p ? "" : p; player.title = el.dataset.title || "Track"; render(); },
-  "toggle-audio"() { const au = $("#jw-audio"); if (au) { if (au.paused) au.play(); else au.pause(); } },
-  "stop-preview"() { const au = $("#jw-audio"); if (au) au.pause(); player.path = ""; player.title = ""; render(); },
+  preview(el) { const p = el.dataset.path; const same = player.path === p && !player.url; player.path = same ? "" : p; player.url = ""; player.key = same ? "" : p; player.badge = ""; player.title = el.dataset.title || "Track"; player.origin = same ? "" : currentScreen(); player.originChannel = ""; render(); },
+  "toggle-audio"() { const au = document.getElementById("jw-audio"); if (au) { if (au.paused) au.play(); else au.pause(); } },
+  "stop-preview"() { player.path = ""; player.url = ""; player.key = ""; player.badge = ""; player.title = ""; player.origin = ""; player.originChannel = ""; render(); },
+  "scroll-top"() {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  },
+  "nav-back"() {
+    if (currentRoute() === "find" && drops.activeId) {
+      drops.activeId = null;
+      drops.catalog = null;
+      render();
+      return;
+    }
+    if (navHistory.length > 1) {
+      navHistory.pop();
+      const prev = navHistory.pop();
+      if (prev && prev !== location.hash) {
+        location.hash = prev;
+        return;
+      }
+    }
+    location.hash = "#/home";
+  },
+  async "jump-player-origin"() {
+    if (!player.origin) return;
+    pendingScrollPlayKey = player.key || "";
+    if (player.origin.startsWith("find:")) {
+      const cid = player.origin.slice(5);
+      drops.activeId = cid;
+      drops.filter = "";
+      drops.catalog = drops.catalogs[cid] || null;
+      if (location.hash !== "#/find") {
+        location.hash = "#/find";
+      } else {
+        await render();
+      }
+      return;
+    }
+    const targetHash = "#/" + player.origin;
+    if (location.hash !== targetHash) {
+      location.hash = targetHash;
+    } else {
+      await render();
+    }
+  },
+  async "jump-dl-channel"(el) {
+    const cid = el.dataset.cid;
+    if (!cid) return;
+    if (drops.activeId !== cid) {
+      drops.activeId = cid;
+      drops.catalog = null;
+      drops.filter = "";
+      drops.loading = true;
+      location.hash = "#/find";
+      render();
+      try {
+        const [cat, dlInfo] = await Promise.all([
+          api("drops/channel?id=" + encodeURIComponent(cid)),
+          api("drops/downloaded?id=" + encodeURIComponent(cid) + "&dest=" + encodeURIComponent(drops.dest)).catch(() => ({ downloaded: [], files: {} })),
+        ]);
+        drops.catalog = cat;
+        drops.catalogs[cid] = cat;
+        drops.downloaded = new Set(dlInfo.downloaded || []);
+        drops.files = dlInfo.files || {};
+      } catch (e) { toast(e.message); }
+      drops.loading = false;
+      render();
+      return;
+    }
+    location.hash = "#/find";
+    render();
+  },
   pin: (el) => edit("pin", [+el.dataset.pos]),
   "wtags-ask"(el) { tagConfirmPos = +el.dataset.pos; render(); },
   "wtags-cancel"() { tagConfirmPos = null; render(); },
@@ -852,7 +1105,9 @@ const actions = {
         api("drops/downloaded?id=" + encodeURIComponent(drops.activeId) + "&dest=" + encodeURIComponent(drops.dest)).catch(() => ({ downloaded: [] })),
       ]);
       drops.catalog = cat;
+      drops.catalogs[drops.activeId] = cat;
       drops.downloaded = new Set(dlInfo.downloaded || []);
+      drops.files = dlInfo.files || {};
     } catch (e) { toast(e.message); }
     drops.loading = false;
     render();
@@ -863,6 +1118,7 @@ const actions = {
     drops.loading = true; render();
     try {
       drops.catalog = await api("drops/channel?id=" + encodeURIComponent(drops.activeId) + "&refresh=1");
+      drops.catalogs[drops.activeId] = drops.catalog;
       toast("Catalog updated.");
     } catch (e) { toast(e.message); }
     drops.loading = false; render();
@@ -870,25 +1126,85 @@ const actions = {
   "drop-browse"() {
     folderPicker(drops.dest, async (p) => {
       drops.dest = p;
-      const dlInfo = await api("drops/downloaded?id=" + encodeURIComponent(drops.activeId) + "&dest=" + encodeURIComponent(drops.dest)).catch(() => ({ downloaded: [] }));
+      const dlInfo = await api("drops/downloaded?id=" + encodeURIComponent(drops.activeId) + "&dest=" + encodeURIComponent(drops.dest)).catch(() => ({ downloaded: [], files: {} }));
       drops.downloaded = new Set(dlInfo.downloaded || []);
+      drops.files = dlInfo.files || {};
       render();
     });
+  },
+  "drop-preview"(el) {
+    const vid = el.dataset.vid;
+    const key = "drop:" + vid;
+    if (player.key === key) {
+      player.path = ""; player.url = ""; player.key = ""; player.badge = ""; player.title = ""; player.origin = ""; player.originChannel = "";
+      render();
+      return;
+    }
+    const trk = (drops.catalog?.tracks || []).find((t) => t.id === vid);
+    player.path = "";
+    player.url = `/api/drops/preview?t=${encodeURIComponent(TOKEN)}&channel_id=${encodeURIComponent(drops.activeId)}&video_id=${encodeURIComponent(vid)}`;
+    player.key = key;
+    player.badge = "Stream preview";
+    player.title = trk ? trk.title : "Preview";
+    player.origin = currentScreen();
+    player.originChannel = drops.activeId || "";
+    render();
+  },
+  "drop-play"(el) {
+    const vid = el.dataset.vid;
+    const key = "drop:" + vid;
+    const fpath = drops.files[vid] || "";
+    if (!fpath) return;
+    if (player.key === key) {
+      player.path = ""; player.url = ""; player.key = ""; player.badge = ""; player.title = ""; player.origin = ""; player.originChannel = "";
+      render();
+      return;
+    }
+    const trk = (drops.catalog?.tracks || []).find((t) => t.id === vid);
+    player.url = "";
+    player.path = fpath;
+    player.key = key;
+    player.badge = "Local MP3";
+    player.title = trk ? trk.title : "Track";
+    player.origin = currentScreen();
+    player.originChannel = drops.activeId || "";
+    render();
+  },
+  async "drop-cancel"(el) {
+    const vid = el.dataset.vid;
+    const jid = drops.jobs[vid]?.jobId;
+    delete drops.jobs[vid];
+    updateDropProgressUI(vid);
+    if (jid) api("jobs/" + encodeURIComponent(jid) + "/cancel", {}).catch(() => {});
   },
   async "drop-dl"(el) {
     const vid = el.dataset.vid;
     if (drops.jobs[vid]?.status === "running") return;
-    drops.jobs[vid] = { status: "running", pct: 5, msg: "Starting…" };
+    const cid = drops.activeId || "";
+    const trk = (drops.catalog?.tracks || []).find((t) => t.id === vid);
+    const title = trk ? trk.title : "Track";
+    drops.jobs[vid] = { status: "running", pct: 5, msg: "Starting…", jobId: null, channelId: cid, title };
     updateDropProgressUI(vid);
     try {
-      const { job } = await api("drops/download", { channel_id: drops.activeId, video_id: vid, dest: drops.dest });
+      const { job } = await api("drops/download", { channel_id: cid, video_id: vid, dest: drops.dest });
+      if (!drops.jobs[vid]) return;
+      drops.jobs[vid].jobId = job;
+      updateDropProgressUI(vid);
+      let lastPct = -1, lastTick = Date.now();
       const res = await poll(job, (j) => {
+        if (!drops.jobs[vid]) throw new Error("Download cancelled.");
         const pct = j.total ? Math.round((100 * j.done) / j.total) : 10;
-        drops.jobs[vid] = { status: "running", pct, msg: j.message || "Downloading…" };
+        if (pct !== lastPct) { lastPct = pct; lastTick = Date.now(); }
+        else if (pct <= 10 && Date.now() - lastTick > 45000) {
+          api("jobs/" + encodeURIComponent(job) + "/cancel", {}).catch(() => {});
+          throw new Error("Download timed out while connecting. Please try again.");
+        }
+        drops.jobs[vid] = { status: "running", pct, msg: j.message || "Downloading…", jobId: job, channelId: cid, title };
         updateDropProgressUI(vid);
       });
       drops.jobs[vid] = { status: "done", pct: 100, msg: "Saved" };
       drops.downloaded.add(vid);
+      if (res.path) drops.files[vid] = res.path;
       toast(`Saved "${res.title}" to ${res.folder}`, true);
     } catch (e) {
       delete drops.jobs[vid];
@@ -1039,6 +1355,7 @@ async function folderPicker(start, onPick) {
 (async function boot() {
   try { state = await api("state"); } catch (e) { $("#app").innerHTML = `<p style="padding:30px">Couldn't reach JogWheel (${esc(e.message)}). Reload the page.</p>`; return; }
   window.addEventListener("hashchange", render);
+  window.addEventListener("scroll", updateTopBackButton, { passive: true });
   document.addEventListener("mouseover", (ev) => { const r = ev.target.closest(".rail"); if (r) r.classList.add("open"); });
   document.addEventListener("mouseout", (ev) => { const r = ev.target.closest(".rail"); if (r && (!ev.relatedTarget || !r.contains(ev.relatedTarget))) r.classList.remove("open"); });
   try {  // a page reload mid-analysis picks the running job back up

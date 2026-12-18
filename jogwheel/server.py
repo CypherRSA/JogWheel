@@ -268,6 +268,16 @@ def _allowed_audio(path_str):
         return p
     if any(k.startswith(f"v2|{sp}|") for k in analysis.load_cache()):
         return p
+    drops_roots = [platforms.music_dir() / "JogWheel Drops"]
+    cfg_drops = config.load().get("drops_folder")
+    if cfg_drops:
+        drops_roots.append(Path(cfg_drops).expanduser())
+    for root in drops_roots:
+        try:
+            if p.is_relative_to(root.resolve()):
+                return p
+        except OSError:
+            pass
     return None
 
 
@@ -348,6 +358,31 @@ class Handler(BaseHTTPRequestHandler):
             data = data.replace(b"__TOKEN__", TOKEN.encode())
         self._send(200, data, mimetypes.guess_type(str(target))[0] or "application/octet-stream")
 
+    def _proxy_remote_audio(self, stream):
+        import urllib.request
+        hdrs = {"User-Agent": "Mozilla/5.0"}
+        hdrs.update(stream.get("headers") or {})
+        rng = self.headers.get("Range")
+        if rng:
+            hdrs["Range"] = rng
+        req = urllib.request.Request(stream["url"], headers=hdrs)
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            status = getattr(resp, "status", 200) or 200
+            self.send_response(status)
+            self.send_header("Content-Type", resp.headers.get("Content-Type") or stream.get("ctype") or "audio/webm")
+            for h in ("Content-Length", "Content-Range", "Accept-Ranges"):
+                val = resp.headers.get(h)
+                if val:
+                    self.send_header(h, val)
+            if not resp.headers.get("Accept-Ranges"):
+                self.send_header("Accept-Ranges", "bytes")
+            self.end_headers()
+            while True:
+                chunk = resp.read(65536)
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+
     def _stream_audio(self, target):
         size = target.stat().st_size
         ctype = mimetypes.guess_type(str(target))[0] or "audio/mpeg"
@@ -387,6 +422,20 @@ class Handler(BaseHTTPRequestHandler):
             if method != "GET":
                 return self._send(405, {"error": "Method not allowed"})
             return self._static("index.html" if path in ("/", "") else path.lstrip("/"))
+        if path == "/api/drops/preview" and method == "GET":
+            aq = {k: v[0] for k, v in parse_qs(url.query).items()}
+            if aq.get("t") != TOKEN:
+                return self._send(403, {"error": "Missing token."})
+            try:
+                stream = drops.resolve_preview_stream(aq.get("channel_id", "").strip(), aq.get("video_id", "").strip())
+                return self._proxy_remote_audio(stream)
+            except ValueError as e:
+                return self._send(400, {"error": str(e)})
+            except (BrokenPipeError, ConnectionResetError):
+                return
+            except Exception as e:
+                debug.log("drops", "Preview stream failed", e)
+                return self._send(502, {"error": "Preview stream failed."})
         if path == "/api/audio" and method == "GET":
             aq = {k: v[0] for k, v in parse_qs(url.query).items()}
             if aq.get("t") != TOKEN:
@@ -467,7 +516,8 @@ class Handler(BaseHTTPRequestHandler):
         if route == "drops/downloaded":
             cid = str(q.get("id", "")).strip()
             dest = str(q.get("dest", "")).strip()
-            return {"downloaded": drops.list_downloaded(cid, dest)}
+            fmap = drops.list_downloaded_map(cid, dest)
+            return {"downloaded": list(fmap.keys()), "files": fmap}
         if route == "drops/download" and method == "POST":
             cid = str(body.get("channel_id", "")).strip()
             vid = str(body.get("video_id", "")).strip()

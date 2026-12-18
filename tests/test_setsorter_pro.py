@@ -126,6 +126,66 @@ class SetSorterProTests(unittest.TestCase):
                 self.assertEqual(saved["vid000001"], "First Track.mp3")
                 self.assertEqual(saved["vid000002"], "Second Track.mp3")
 
+
+    def test_drops_parallel_downloads_and_403_handling(self):
+        import concurrent.futures
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "Drops"
+            fake_catalog = {
+                "id": "jaivarena",
+                "name": "Jaiv'Arena",
+                "tracks": [
+                    {"id": "vid000001", "title": "Parallel One"},
+                    {"id": "vid000002", "title": "Parallel Two"},
+                    {"id": "vid000003", "title": "Blocked Track"},
+                ],
+            }
+
+            class FakeYDL:
+                def __init__(self, opts):
+                    self.tpl = opts["outtmpl"]
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *a):
+                    return False
+
+                def extract_info(self, url, download=False):
+                    vid = url.split("=")[-1]
+                    if vid == "vid000003":
+                        raise RuntimeError("ERROR: unable to download video data: HTTP Error 403: Forbidden")
+                    p = Path(self.tpl.replace("%(id)s", vid).replace("%(ext)s", "webm"))
+                    p.write_bytes(b"fake-audio-" + vid.encode())
+                    return {"id": vid, "ext": "webm"}
+
+                def prepare_filename(self, info):
+                    return self.tpl.replace("%(id)s", info["id"]).replace("%(ext)s", info["ext"])
+
+            class FakeMod:
+                YoutubeDL = FakeYDL
+
+            def fake_conv(raw_file, mp3_file, title, artist, quality="0"):
+                mp3_file.write_bytes(b"ID3-" + title.encode())
+
+            with (
+                patch.object(drops, "fetch_catalog", return_value=fake_catalog),
+                patch.object(drops, "_import_ytdlp", return_value=FakeMod),
+                patch.object(drops, "_convert_to_mp3", side_effect=fake_conv),
+                patch("shutil.which", return_value="/usr/bin/ffmpeg"),
+                patch("jogwheel.config.load", return_value={"mp3_quality": "0"}),
+            ):
+                ch_dir = out_dir / "Jaiv'Arena"
+                with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
+                    f1 = ex.submit(drops.download_track, _DummyJob(), "jaivarena", "vid000001", str(ch_dir))
+                    f2 = ex.submit(drops.download_track, _DummyJob(), "jaivarena", "vid000002", str(ch_dir))
+                    r1, r2 = f1.result(), f2.result()
+                self.assertEqual({r1["title"], r2["title"]}, {"Parallel One", "Parallel Two"})
+                self.assertEqual(set(drops.list_downloaded("jaivarena", str(out_dir))), {"vid000001", "vid000002"})
+                with self.assertRaises(ValueError) as ctx:
+                    drops.download_track(_DummyJob(), "jaivarena", "vid000003", str(out_dir))
+                self.assertIn("403", str(ctx.exception))
+
     def test_library_save_list_get_delete(self):
         with tempfile.TemporaryDirectory() as tmp:
             sets_file = Path(tmp) / "sets.json"

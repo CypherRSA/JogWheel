@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.2
+
+### Find Music & Persistent Deck Player
+- Added live per-track download and conversion status (`Starting`, `Downloading`, `Queued`, `Converting`) with percentage progress and one-click cancel next to each upload.
+- Added pre-download **Preview** and post-download **Play** controls using the JogWheel deck player with HTTP byte-range streaming.
+- Made audio playback persist seamlessly without restarting across page navigation, docking inline on the origin screen and floating at the bottom-right everywhere else (with row highlighting, smooth scroll-to-track on **Back**, a floating download progress card, and a universal floating **Back** / **Top** pill when scrolled past the page header).
+- Added automatic client fallback, isolated per-download cache/temp directories, fail-fast timeouts, and clear messages for DRM-protected or blocked streams so simultaneous downloads complete reliably.
+
 ## 0.3.1
 
 ### Fixes & Safety

@@ -6,6 +6,7 @@ import shutil
 import threading
 import time
 import urllib.request
+import uuid
 from pathlib import Path
 
 from .. import config, debug, platforms
@@ -163,21 +164,82 @@ def _manifest_path(out_dir):
     return Path(out_dir) / ".jogwheel_drops.json"
 
 
-def list_downloaded(channel_id, dest_dir=""):
+def channel_out_dir(channel_id, dest_dir=""):
     ch = get_channel(channel_id)
     cfg = config.load()
     base_dir = dest_dir or cfg.get("drops_folder") or ""
-    out_dir = (Path(base_dir).expanduser() / _safe_filename(ch["name"])) if base_dir else (platforms.music_dir() / "JogWheel Drops" / _safe_filename(ch["name"]))
+    return (Path(base_dir).expanduser() / _safe_filename(ch["name"])) if base_dir else (platforms.music_dir() / "JogWheel Drops" / _safe_filename(ch["name"]))
+
+
+def list_downloaded_map(channel_id, dest_dir=""):
+    out_dir = channel_out_dir(channel_id, dest_dir)
     mp = _manifest_path(out_dir)
     if not mp.is_file():
-        return []
+        return {}
     try:
         data = json.loads(mp.read_text(encoding="utf-8"))
-        # Keep only IDs whose MP3 file still exists on disk
-        valid = [vid for vid, fname in data.items() if (out_dir / fname).is_file()]
-        return valid
+        return {vid: str((out_dir / fname).resolve()) for vid, fname in data.items() if (out_dir / fname).is_file()}
     except (OSError, ValueError):
-        return []
+        return {}
+
+
+def list_downloaded(channel_id, dest_dir=""):
+    return list(list_downloaded_map(channel_id, dest_dir).keys())
+
+
+_PREVIEW_CACHE = {}
+_PREVIEW_LOCK = threading.Lock()
+
+
+def resolve_preview_stream(channel_id, video_id):
+    """Resolve a direct audio stream URL for an approved creator's track (cached 15 min)."""
+    ch = get_channel(channel_id)
+    if not re.fullmatch(r"[A-Za-z0-9_-]{6,20}", str(video_id or "")):
+        raise ValueError("Invalid track ID.")
+    catalog = fetch_catalog(ch["id"], force=False)
+    track = next((t for t in catalog["tracks"] if t["id"] == video_id), None)
+    if not track:
+        raise ValueError("That track isn't in this approved creator's catalog.")
+    now = time.time()
+    with _PREVIEW_LOCK:
+        cached = _PREVIEW_CACHE.get(video_id)
+        if cached and now - cached["ts"] < 900:
+            return cached
+    yt_dlp = _import_ytdlp()
+    watch_url = f"https://www.youtube.com/watch?v={video_id}"
+    last_err = None
+    for clients in (["visionos", "web_safari"], ["mweb", "tv"]):
+        opts = {
+            "format": "bestaudio[ext=m4a]/bestaudio/best",
+            "noplaylist": True,
+            "quiet": True,
+            "no_warnings": True,
+            "socket_timeout": 15,
+            "extractor_args": {"youtube": {"player_client": clients}},
+        }
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(watch_url, download=False)
+            url = info.get("url") if isinstance(info, dict) else None
+            if not url and isinstance(info, dict):
+                fmts = [f for f in (info.get("formats") or []) if f.get("url") and f.get("acodec") != "none"]
+                if fmts:
+                    url = fmts[-1]["url"]
+                    info = fmts[-1]
+            if url:
+                ext = (info.get("ext") or "webm").lower()
+                ctype = "audio/mp4" if ext in ("m4a", "mp4") else "audio/webm"
+                headers = dict(info.get("http_headers") or {})
+                entry = {"url": url, "ctype": ctype, "headers": headers, "ts": now}
+                with _PREVIEW_LOCK:
+                    _PREVIEW_CACHE[video_id] = entry
+                return entry
+        except Exception as e:
+            last_err = e
+    msg = str(last_err or "")
+    if "DRM" in msg:
+        raise ValueError("This upload is DRM-protected by the rights holder and can't be previewed.")
+    raise ValueError("Couldn't start preview for this track right now.")
 
 
 def _record_downloaded(out_dir, video_id, filename):
@@ -237,6 +299,8 @@ def download_track(job, channel_id, video_id, dest_dir):
     watch_url = f"https://www.youtube.com/watch?v={video_id}"
 
     def _on_progress(d):
+        if hasattr(job, "check"):
+            job.check()
         if d.get("status") == "downloading":
             total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
             done = d.get("downloaded_bytes") or 0
@@ -248,27 +312,48 @@ def download_track(job, channel_id, video_id, dest_dir):
     import tempfile
     clean_title = _safe_filename(track["title"])
     mp3_file = out_dir / f"{clean_title}.mp3"
-
-    with tempfile.TemporaryDirectory(prefix=f".jw_{video_id}_", dir=str(out_dir)) as tmp_dir:
+    with tempfile.TemporaryDirectory(prefix=f".jw_{video_id}_{uuid.uuid4().hex[:6]}_", dir=str(out_dir)) as tmp_dir:
         tmp_path = Path(tmp_dir)
         raw_tpl = str(tmp_path / "%(id)s.%(ext)s")
-        ydl_opts = {
-            "format": "bestaudio/best",
-            "outtmpl": raw_tpl,
-            "noplaylist": True,
-            "quiet": True,
-            "no_warnings": True,
-            "cachedir": False,
-            "js_runtimes": {"node": {}},
-            "progress_hooks": [_on_progress],
-        }
-        try:
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                info = ydl.extract_info(watch_url, download=True)
-                raw_file = Path(ydl.prepare_filename(info))
-        except Exception as e:
-            debug.log("drops", f"Download failed for {video_id}", e)
-            raise ValueError(str(e)[:180] or "Download failed.")
+        client_profiles = [
+            ["visionos", "web_safari"],
+            ["mweb", "tv"],
+        ]
+        last_err = None
+        raw_file = None
+        for clients in client_profiles:
+            ydl_opts = {
+                "format": "bestaudio/best",
+                "outtmpl": raw_tpl,
+                "noplaylist": True,
+                "quiet": True,
+                "no_warnings": True,
+                "cache_dir": str(tmp_path / "cache"),
+                "socket_timeout": 20,
+                "retries": 2,
+                "fragment_retries": 2,
+                "concurrent_fragment_downloads": 1,
+                "extractor_args": {"youtube": {"player_client": clients}},
+                "progress_hooks": [_on_progress],
+            }
+            try:
+                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                    info = ydl.extract_info(watch_url, download=True)
+                    raw_file = Path(ydl.prepare_filename(info))
+                last_err = None
+                break
+            except Exception as e:
+                if e.__class__.__name__ == "Cancelled":
+                    raise
+                last_err = e
+                debug.log("drops", f"Download attempt ({clients}) failed for {video_id}", e)
+        if last_err is not None or raw_file is None:
+            msg = str(last_err)
+            if "DRM" in msg:
+                raise ValueError("This upload is DRM-protected by the rights holder and can't be downloaded.")
+            if "403" in msg:
+                raise ValueError("YouTube blocked this stream (403 Forbidden). It may be DRM- or region-restricted.")
+            raise ValueError(msg[:180] or "Download failed.")
 
         if not raw_file.is_file():
             matches = [f for f in tmp_path.iterdir() if f.is_file()]
@@ -283,4 +368,4 @@ def download_track(job, channel_id, video_id, dest_dir):
 
     _record_downloaded(out_dir, video_id, mp3_file.name)
     job.update(100, 100, "Saved MP3")
-    return {"folder": str(out_dir), "title": track["title"], "creator": ch["name"], "video_id": video_id}
+    return {"folder": str(out_dir), "path": str(mp3_file.resolve()), "title": track["title"], "creator": ch["name"], "video_id": video_id}
