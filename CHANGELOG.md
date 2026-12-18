@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.4
+
+### Windows Packaging Fix
+- Fixed top-level package import in `jogwheel/windows_entry.py` so the packaged Windows executable (`JogWheel.exe`) launches cleanly without relative-import errors.
+
 ## 0.3.3
 
 ### Windows One-Click Installer, Cross-Platform Updates & In-App Feedback

@@ -10,7 +10,7 @@ import urllib.error
 import urllib.request
 import webbrowser
 
-from . import server, version
+from jogwheel import server, version
 
 
 def _running_url(start_port=8765):

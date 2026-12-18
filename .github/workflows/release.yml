@@ -83,6 +83,7 @@ jobs:
         run: |
           python packaging/windows/make_icon.py
           pyinstaller --noconfirm packaging/windows/jogwheel.spec
+          dist\\JogWheel\\JogWheel.exe --version
       - name: Build one-click Windows installer with Inno Setup
         shell: pwsh
         run: |
