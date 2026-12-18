@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.3
+
+### Windows One-Click Installer, Cross-Platform Updates & In-App Feedback
+- Added a standalone Windows desktop entry point (`jogwheel/windows_entry.py`) with single-instance window reuse, bundled `ffmpeg.exe` resolution, and an Inno Setup one-click installer (`JogWheel-Setup-0.3.3.exe`).
+- Extended the signed in-app updater and GitHub Actions release pipeline so pushing a single version tag builds, signs, and publishes updates for Linux, macOS, and Windows together.
+- Added an in-app **Feedback & bug reports** form in Settings so DJs can send bug reports and feature suggestions with scrubbed system diagnostics without needing a GitHub account.
+
 ## 0.3.2
 
 ### Find Music & Persistent Deck Player
