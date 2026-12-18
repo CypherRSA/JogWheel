@@ -104,15 +104,15 @@ jobs:
     needs: [build-unix, build-windows]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
       - name: Publish GitHub Release with Linux/macOS and Windows installers
-        uses: softprops/action-github-release@v2
-        with:
-          tag_name: ${{ needs.build-unix.outputs.tag }}
-          name: JogWheel ${{ needs.build-unix.outputs.version }}
-          generate_release_notes: true
-          files: |
-            artifacts/unix-release/*
-            artifacts/windows-release/*
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build-unix.outputs.tag }}
+          VER: ${{ needs.build-unix.outputs.version }}
+        run: |
+          gh release delete "$TAG" --yes 2>/dev/null || true
+          gh release create "$TAG" artifacts/unix-release/* artifacts/windows-release/* --title "JogWheel $VER" --generate-notes
