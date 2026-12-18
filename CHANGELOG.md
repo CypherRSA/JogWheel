@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.5
+
+### Bundled FFmpeg Fix for Windows
+- Fixed `ffmpeg.exe` resolution in PyInstaller `_internal/bin` bundles and passed `ffmpeg_location` directly to `yt-dlp` so track downloads and MP3 conversions work out of the box on Windows.
+
 ## 0.3.4
 
 ### Windows Packaging Fix

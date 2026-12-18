@@ -288,7 +288,8 @@ def download_track(job, channel_id, video_id, dest_dir):
         raise ValueError("That track isn't in this approved creator's catalog.")
 
     yt_dlp = _import_ytdlp()
-    if not platforms.ffmpeg_path():
+    ff_bin = platforms.ffmpeg_path()
+    if not ff_bin:
         hint = ("Reinstall JogWheel or install ffmpeg and add it to PATH."
                 if platforms.OS == "windows"
                 else "ffmpeg is required to save tracks as MP3: sudo apt install ffmpeg")
@@ -333,6 +334,7 @@ def download_track(job, channel_id, video_id, dest_dir):
                 "quiet": True,
                 "no_warnings": True,
                 "cache_dir": str(tmp_path / "cache"),
+                "ffmpeg_location": str(Path(ff_bin).parent),
                 "socket_timeout": 20,
                 "retries": 2,
                 "fragment_retries": 2,

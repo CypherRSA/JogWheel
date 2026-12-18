@@ -140,13 +140,19 @@ def bundle_dir():
 def ffmpeg_path():
     """Locate ffmpeg executable, preferring a bundled binary before system PATH."""
     exe_name = "ffmpeg.exe" if OS == "windows" else "ffmpeg"
+    bdir = bundle_dir()
     candidates = [
-        bundle_dir() / "bin" / exe_name,
-        bundle_dir() / exe_name,
+        bdir / "bin" / exe_name,
+        bdir / exe_name,
     ]
     if is_frozen():
         exe_dir = Path(sys.executable).resolve().parent
-        candidates.extend([exe_dir / "bin" / exe_name, exe_dir / exe_name])
+        candidates.extend([
+            exe_dir / "bin" / exe_name,
+            exe_dir / exe_name,
+            exe_dir / "_internal" / "bin" / exe_name,
+            exe_dir / "_internal" / exe_name,
+        ])
     for cand in candidates:
         if cand.is_file():
             return str(cand)

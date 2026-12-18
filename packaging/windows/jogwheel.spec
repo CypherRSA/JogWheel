@@ -3,16 +3,19 @@ from pathlib import Path
 from PyInstaller.utils.hooks import collect_all
 
 ROOT = Path(SPECPATH).resolve().parent.parent
-BIN_DIR = Path(SPECPATH).resolve().parent / "bin"
-
 datas = [
     (str(ROOT / "jogwheel" / "ui"), "jogwheel/ui"),
     (str(ROOT / "jogwheel" / "data"), "jogwheel/data"),
 ]
 binaries = []
-ffmpeg_exe = BIN_DIR / "ffmpeg.exe"
-if ffmpeg_exe.is_file():
-    binaries.append((str(ffmpeg_exe), "bin"))
+ffmpeg_candidates = [
+    Path(SPECPATH).resolve() / "bin" / "ffmpeg.exe",
+    ROOT / "packaging" / "windows" / "bin" / "ffmpeg.exe",
+]
+ffmpeg_exe = next((p for p in ffmpeg_candidates if p.is_file()), None)
+if ffmpeg_exe is None:
+    raise FileNotFoundError(f"ffmpeg.exe not found in any of: {ffmpeg_candidates}")
+binaries.append((str(ffmpeg_exe), "bin"))
 
 hiddenimports = [
     "jogwheel",

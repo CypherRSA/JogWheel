@@ -84,6 +84,7 @@ jobs:
           python packaging/windows/make_icon.py
           pyinstaller --noconfirm packaging/windows/jogwheel.spec
           dist\\JogWheel\\JogWheel.exe --version
+          if (!(Test-Path dist\\JogWheel\\_internal\\bin\\ffmpeg.exe) -and !(Test-Path dist\\JogWheel\\bin\\ffmpeg.exe)) { throw 'Bundled ffmpeg.exe missing from dist/JogWheel' }
       - name: Build one-click Windows installer with Inno Setup
         shell: pwsh
         run: |
