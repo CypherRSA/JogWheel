@@ -11,6 +11,22 @@
 <div id="app"></div>
 <div id="modal"></div>
 <div id="dock" class="dock" hidden></div>
+<div id="jw-loader" class="jw-loader show" role="status" aria-live="polite" aria-label="Loading">
+  <div class="jw-loader-card">
+    <div class="jw-loader-disc" aria-hidden="true">
+      <svg viewBox="0 0 80 80">
+        <circle cx="40" cy="40" r="36" fill="#081620" stroke="#1D4155" stroke-width="2"/>
+        <circle cx="40" cy="40" r="28" fill="none" stroke="rgba(245,182,58,0.28)" stroke-width="2" stroke-dasharray="18 10"/>
+        <circle cx="40" cy="40" r="20" fill="none" stroke="#F5B63A" stroke-width="2.5" stroke-dasharray="32 94" stroke-linecap="round"/>
+        <circle cx="40" cy="40" r="8" fill="#F5B63A"/>
+        <circle cx="40" cy="40" r="3.2" fill="#081620"/>
+        <line x1="40" y1="12" x2="40" y2="21" stroke="#F5B63A" stroke-width="2.5" stroke-linecap="round"/>
+      </svg>
+    </div>
+    <div class="jw-loader-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <span class="jw-loader-label" id="jw-loader-label">Loading JogWheel...</span>
+  </div>
+</div>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="/app.js"></script>
 </body>

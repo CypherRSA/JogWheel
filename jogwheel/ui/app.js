@@ -808,6 +808,26 @@ async function pageSettings() {
 }
 
 /* ------------------------------------------------------------ router */
+let _loaderTimer = null;
+function showLoader(label = "Loading...", delayMs = 140) {
+  const el = $("#jw-loader"), txt = $("#jw-loader-label");
+  if (!el) return;
+  if (txt) txt.textContent = label;
+  clearTimeout(_loaderTimer);
+  if (delayMs <= 0) {
+    el.classList.add("show");
+  } else {
+    _loaderTimer = setTimeout(() => el.classList.add("show"), delayMs);
+  }
+}
+function hideLoader() {
+  clearTimeout(_loaderTimer);
+  _loaderTimer = null;
+  const el = $("#jw-loader");
+  if (el) el.classList.remove("show");
+}
+const loaderInline = (label = "Loading...") => `<div class="jw-sec-load" role="status"><span class="jw-mini-disc" aria-hidden="true"></span><span>${esc(label)}</span></div>`;
+
 async function render() {
   const hash = location.hash || "#/home";
   const route = hash.replace(/^#\//, "").split("?")[0] || "home";
@@ -818,7 +838,15 @@ async function render() {
   }
   const pages = { welcome: pageWelcome, home: pageHome, setsorter: pageSetsorter, library: pageLibrary, musiclog: pageMusicLog, find: pageFind, settings: pageSettings };
   const y = window.scrollY;
-  const html = await (pages[route] || pageHome)();
+  const labels = { home: "Loading Home...", setsorter: "Loading SetSorter...", library: "Loading Library...", musiclog: "Loading Music log...", find: "Loading Find music...", settings: "Loading Settings..." };
+  const isEmpty = !$("#app") || !$("#app").innerHTML.trim();
+  showLoader(labels[route] || "Loading...", isEmpty ? 0 : 140);
+  let html = "";
+  try {
+    html = await (pages[route] || pageHome)();
+  } finally {
+    hideLoader();
+  }
   $("#app").innerHTML = route === "welcome" ? html : shell(route, html);
   wireAudioDeck();
   if (pendingScrollPlayKey) {
@@ -1425,7 +1453,7 @@ async function folderPicker(start, onPick) {
 
 /* ------------------------------------------------------------ start */
 (async function boot() {
-  try { state = await api("state"); } catch (e) { $("#app").innerHTML = `<p style="padding:30px">Couldn't reach JogWheel (${esc(e.message)}). Reload the page.</p>`; return; }
+  try { state = await api("state"); } catch (e) { hideLoader(); $("#app").innerHTML = `<p style="padding:30px">Couldn't reach JogWheel (${esc(e.message)}). Reload the page.</p>`; return; }
   window.addEventListener("hashchange", render);
   window.addEventListener("scroll", updateTopBackButton, { passive: true });
   document.addEventListener("mouseover", (ev) => { const r = ev.target.closest(".rail"); if (r) r.classList.add("open"); });
@@ -1435,5 +1463,6 @@ async function folderPicker(start, onPick) {
     if (active) { ss.job = active; ss.phase = "working"; trackAnalysis(active.id); }
   } catch (e) { /* nothing running */ }
   if (!location.hash) location.hash = state.profile.onboarded ? "#/home" : "#/welcome";
-  else render();
+  else await render();
+  hideLoader();
 })();
