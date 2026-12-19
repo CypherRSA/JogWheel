@@ -351,7 +351,7 @@ async function pageMusicLog() {
 
 /* ---- SetSorter */
 async function pageSetsorter() {
-  if (ss.phase === "pick") {
+  if (ss.phase === "pick" && !ss.fresh) {
     try { const v = await api("setsorter/view"); if (v.rows.length) { ss.view = v; ss.phase = "result"; await loadDrives(); } } catch (e) { /* nothing yet */ }
   }
   if (ss.phase === "working") {
@@ -1208,7 +1208,7 @@ const actions = {
   add: (el) => edit("add", [+el.dataset.n]),
   arc: (el) => edit("arc", [el.dataset.arc]),
   auto: () => edit("auto", []),
-  newset: () => { ss.phase = "pick"; ss.view = null; ss.exp.result = null; render(); },
+  newset: () => { ss.fresh = true; ss.phase = "pick"; ss.view = null; ss.exp.result = null; render(); },
   async "drop-open"(el) {
     drops.activeId = el.dataset.cid;
     drops.catalog = null;

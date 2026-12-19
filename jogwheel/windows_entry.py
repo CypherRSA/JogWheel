@@ -40,13 +40,14 @@ def _hide_child_consoles():
     new_console = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
     orig_popen = subprocess.Popen
 
-    def _patched_popen(*args, **kwargs):
-        flags = kwargs.get("creationflags", 0)
-        if not (flags & (detached | new_console)):
-            kwargs["creationflags"] = flags | no_window
-        return orig_popen(*args, **kwargs)
+    class _NoWindowPopen(orig_popen):
+        def __init__(self, *args, **kwargs):
+            flags = kwargs.get("creationflags", 0)
+            if not (flags & (detached | new_console)):
+                kwargs["creationflags"] = flags | no_window
+            super().__init__(*args, **kwargs)
 
-    subprocess.Popen = _patched_popen
+    subprocess.Popen = _NoWindowPopen
 
 
 def main(argv=None):
