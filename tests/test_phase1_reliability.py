@@ -46,7 +46,11 @@ class Phase1ReliabilityTests(unittest.TestCase):
 
     def test_analysis_uses_platforms_ffmpeg_path(self):
         fake_bin = "/custom/bundle/bin/ffmpeg"
-        with mock.patch.object(platforms, "ffmpeg_path", return_value=fake_bin),              mock.patch.object(subprocess, "run") as run_mock,              mock.patch("librosa.load", return_value=([0.0, 0.0], 22050)):
+        fake_librosa = mock.MagicMock()
+        fake_librosa.load.return_value = ([0.0, 0.0], 22050)
+        with mock.patch.object(platforms, "ffmpeg_path", return_value=fake_bin), \
+             mock.patch.object(subprocess, "run") as run_mock, \
+             mock.patch.dict("sys.modules", {"librosa": fake_librosa}):
             y, sr = analysis._load_via_ffmpeg("song.mp3", 10, 90, 22050)
             self.assertEqual(sr, 22050)
             cmd = run_mock.call_args[0][0]

@@ -1,6 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 from pathlib import Path
-from PyInstaller.utils.hooks import collect_all, collect_submodules
+import sys
+from PyInstaller.utils.hooks import collect_all
 
 ROOT = Path(SPECPATH).resolve().parent.parent
 BIN_DIR = Path(SPECPATH).resolve() / "bin"
@@ -35,9 +36,24 @@ for extra in ("LICENSE-FFMPEG.txt", "ffmpeg-version.txt"):
     else:
         print(f"WARNING: {extra} not found next to ffmpeg.exe")
 
-hiddenimports = sorted(set(collect_submodules("jogwheel")))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+def _jogwheel_submodules(root):
+    pkg_dir = root / "jogwheel"
+    mods = []
+    for py in sorted(pkg_dir.rglob("*.py")):
+        rel = py.relative_to(root).with_suffix("")
+        parts = list(rel.parts)
+        if parts[-1] == "__init__":
+            parts.pop()
+        if parts:
+            mods.append(".".join(parts))
+    return sorted(set(mods))
+
+hiddenimports = _jogwheel_submodules(ROOT)
 if not hiddenimports:
-    raise RuntimeError("collect_submodules('jogwheel') returned no modules.")
+    raise RuntimeError(f"No jogwheel submodules found under {ROOT / 'jogwheel'}.")
 print(f"Bundling {len(hiddenimports)} jogwheel submodules.")
 
 for pkg in ("yt_dlp", "mutagen", "soundfile", "certifi"):
