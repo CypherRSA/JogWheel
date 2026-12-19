@@ -1,15 +1,26 @@
 # -*- mode: python ; coding: utf-8 -*-
 from pathlib import Path
-from PyInstaller.utils.hooks import collect_all
+from PyInstaller.utils.hooks import collect_all, collect_submodules
 
 ROOT = Path(SPECPATH).resolve().parent.parent
+BIN_DIR = Path(SPECPATH).resolve() / "bin"
+if not BIN_DIR.is_dir():
+    BIN_DIR = ROOT / "packaging" / "windows" / "bin"
+
 datas = [
     (str(ROOT / "jogwheel" / "ui"), "jogwheel/ui"),
     (str(ROOT / "jogwheel" / "data"), "jogwheel/data"),
 ]
+
+license_file = ROOT / "LICENSE"
+if license_file.is_file():
+    datas.append((str(license_file), "."))
+else:
+    print("WARNING: JogWheel LICENSE file not found.")
+
 binaries = []
 ffmpeg_candidates = [
-    Path(SPECPATH).resolve() / "bin" / "ffmpeg.exe",
+    BIN_DIR / "ffmpeg.exe",
     ROOT / "packaging" / "windows" / "bin" / "ffmpeg.exe",
 ]
 ffmpeg_exe = next((p for p in ffmpeg_candidates if p.is_file()), None)
@@ -17,29 +28,29 @@ if ffmpeg_exe is None:
     raise FileNotFoundError(f"ffmpeg.exe not found in any of: {ffmpeg_candidates}")
 binaries.append((str(ffmpeg_exe), "bin"))
 
-hiddenimports = [
-    "jogwheel",
-    "jogwheel.server",
-    "jogwheel.updater",
-    "jogwheel.windows_entry",
-    "jogwheel.core.analysis",
-    "jogwheel.core.drops",
-    "jogwheel.core.feedback",
-    "jogwheel.core.library",
-    "jogwheel.core.ordering",
-    "jogwheel.exporters",
-]
+for extra in ("LICENSE-FFMPEG.txt", "ffmpeg-version.txt"):
+    extra_path = ffmpeg_exe.parent / extra
+    if extra_path.is_file():
+        datas.append((str(extra_path), "bin"))
+    else:
+        print(f"WARNING: {extra} not found next to ffmpeg.exe")
+
+hiddenimports = sorted(set(collect_submodules("jogwheel")))
+if not hiddenimports:
+    raise RuntimeError("collect_submodules('jogwheel') returned no modules.")
+print(f"Bundling {len(hiddenimports)} jogwheel submodules.")
 
 for pkg in ("yt_dlp", "mutagen", "soundfile", "certifi"):
-    try:
-        d, b, h = collect_all(pkg)
-        datas += d
-        binaries += b
-        hiddenimports += h
-    except Exception:
-        pass
+    d, b, h = collect_all(pkg)
+    if not h and not d and not b:
+        raise RuntimeError(f"Essential dependency '{pkg}' produced no files during collect_all.")
+    datas += d
+    binaries += b
+    hiddenimports += h
 
-icon_path = Path(SPECPATH).resolve().parent / "jogwheel.ico"
+icon_path = Path(SPECPATH).resolve() / "jogwheel.ico"
+if not icon_path.is_file():
+    print(f"WARNING: Application icon not found at {icon_path}")
 
 a = Analysis(
     [str(ROOT / "jogwheel" / "windows_entry.py")],

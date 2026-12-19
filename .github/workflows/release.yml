@@ -69,16 +69,33 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt pyinstaller
-      - name: Bundle ffmpeg.exe for Windows
+      - name: Bundle and verify ffmpeg.exe for Windows
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path packaging/windows/bin | Out-Null
-          $url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
-          Invoke-WebRequest -Uri $url -OutFile ffmpeg.zip
+          $base = "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest"
+          $asset = "ffmpeg-master-latest-win64-gpl.zip"
+          Invoke-WebRequest -Uri "$base/$asset" -OutFile ffmpeg.zip
+          Invoke-WebRequest -Uri "$base/checksums.sha256" -OutFile checksums.sha256
+          $expected = (Select-String -Path checksums.sha256 -Pattern "\s$([regex]::Escape($asset))$" | Select-Object -First 1).Line.Split()[0].ToLower()
+          if (-not $expected) { throw "Could not find SHA256 entry for $asset in checksums.sha256" }
+          $actual = (Get-FileHash -Path ffmpeg.zip -Algorithm SHA256).Hash.ToLower()
+          if ($actual -ne $expected) { throw "FFmpeg SHA256 mismatch: expected $expected, got $actual" }
           Expand-Archive -Path ffmpeg.zip -DestinationPath ffmpeg_tmp -Force
           $ff = Get-ChildItem -Path ffmpeg_tmp -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          if (-not $ff) { throw "ffmpeg.exe not found inside archive" }
           Copy-Item $ff.FullName -Destination packaging/windows/bin/ffmpeg.exe
-          Remove-Item -Recurse -Force ffmpeg.zip, ffmpeg_tmp
+          $lic = Get-ChildItem -Path ffmpeg_tmp -Recurse -Filter LICENSE.txt | Select-Object -First 1
+          if ($lic) { Copy-Item $lic.FullName -Destination packaging/windows/bin/LICENSE-FFMPEG.txt }
+          $verLine = (& packaging/windows/bin/ffmpeg.exe -version | Select-Object -First 1)
+          @(
+            "Source: $base/$asset"
+            "SHA256: $actual"
+            "Version: $verLine"
+          ) | Set-Content -Path packaging/windows/bin/ffmpeg-version.txt -Encoding UTF8
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item packaging/windows/bin/ffmpeg-version.txt -Destination dist/ffmpeg-version.txt -Force
+          Remove-Item -Recurse -Force ffmpeg.zip, ffmpeg_tmp, checksums.sha256
       - name: Generate icon and PyInstaller bundle
         run: |
           python packaging/windows/make_icon.py
@@ -101,6 +118,7 @@ jobs:
           path: |
             dist/JogWheel-Setup-*.exe
             dist/JogWheel-Setup-*.exe.sig
+            dist/ffmpeg-version.txt
 
   publish:
     needs: [build-unix, build-windows]
@@ -116,5 +134,8 @@ jobs:
           TAG: ${{ needs.build-unix.outputs.tag }}
           VER: ${{ needs.build-unix.outputs.version }}
         run: |
-          gh release delete "$TAG" --yes 2>/dev/null || true
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; refusing to delete or overwrite."
+            exit 1
+          fi
           gh release create "$TAG" artifacts/unix-release/* artifacts/windows-release/* --title "JogWheel $VER" --generate-notes
