@@ -22,7 +22,7 @@ def _read_sets():
 
 def _write_sets(sets):
     SETS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    SETS_FILE.write_text(json.dumps(sets, indent=2), encoding="utf-8")
+    platforms.atomic_write_text(SETS_FILE, json.dumps(sets, indent=2), encoding="utf-8")
 
 
 def list_sets():

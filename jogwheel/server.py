@@ -251,7 +251,8 @@ def _request_restart():
 def _write_health():
     """Tells launcher.py this version started properly (it rolls back an update otherwise)."""
     try:
-        (platforms.config_dir() / "healthy.json").write_text(
+        platforms.atomic_write_text(
+            platforms.config_dir() / "healthy.json",
             json.dumps({"version": version.VERSION, "pid": os.getpid(), "time": time.time()}))
     except OSError:
         pass
@@ -447,6 +448,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._stream_audio(target)
             except (BrokenPipeError, ConnectionResetError):
                 return
+        if path == "/api/health" and method == "GET":
+            return self._send(200, {"app": "JogWheel", "version": version.VERSION})
         if self.headers.get("X-JW-Token") != TOKEN:
             return self._send(403, {"error": "Missing token. Reload the page."})
         body = {}

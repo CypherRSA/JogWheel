@@ -284,7 +284,7 @@ def swap_in(stage_root, root, old_version, new_version):
     old_req = (root / "requirements.txt").read_text() if (root / "requirements.txt").exists() else ""
     new_req = (stage_root / "requirements.txt").read_text() if (stage_root / "requirements.txt").exists() else old_req
     shutil.rmtree(prev, ignore_errors=True)
-    pending.write_text(json.dumps({"from": old_version, "to": new_version, "time": time.time()}))
+    platforms.atomic_write_text(pending, json.dumps({"from": old_version, "to": new_version, "time": time.time()}))
 
     try:
         os.rename(pkg, prev)
@@ -366,7 +366,8 @@ def download_and_apply(job, info, root=None):
                 upd_dir.mkdir(parents=True, exist_ok=True)
                 exe_dest = upd_dir / f"JogWheel-Setup-{ver}.exe"
                 shutil.copy2(zip_path, exe_dest)
-                _state("pending_installer.json").write_text(
+                platforms.atomic_write_text(
+                    _state("pending_installer.json"),
                     json.dumps({"path": str(exe_dest), "version": ver, "time": time.time()}),
                     encoding="utf-8",
                 )

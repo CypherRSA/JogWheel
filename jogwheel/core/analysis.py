@@ -102,10 +102,14 @@ def _load_via_ffmpeg(path, offset, duration, sr):
 
     import librosa
 
+    from .. import platforms
+    ffmpeg_bin = platforms.ffmpeg_path()
+    if not ffmpeg_bin:
+        raise FileNotFoundError("ffmpeg executable not found.")
     with tempfile.TemporaryDirectory() as d:
         out = os.path.join(d, "tmp.wav")
         subprocess.run(
-            ["ffmpeg", "-v", "error", "-ss", str(offset), "-t", str(duration),
+            [ffmpeg_bin, "-v", "error", "-ss", str(offset), "-t", str(duration),
              "-i", str(path), "-ac", "1", "-ar", str(sr), "-y", out],
             check=True,
         )
@@ -168,7 +172,8 @@ def load_cache():
 
 def save_cache(cache):
     try:
-        _cache_file().write_text(json.dumps(cache, default=float))
+        from .. import platforms
+        platforms.atomic_write_text(_cache_file(), json.dumps(cache, default=float))
     except Exception as e:
         print(f"(could not save cache: {e})", file=sys.stderr)
 
@@ -247,7 +252,8 @@ def _read_tag_backups():
 def _write_tag_backups(data):
     try:
         TAG_BACKUP_FILE.parent.mkdir(parents=True, exist_ok=True)
-        TAG_BACKUP_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        from .. import platforms
+        platforms.atomic_write_text(TAG_BACKUP_FILE, json.dumps(data, indent=2), encoding="utf-8")
     except OSError:
         pass
 

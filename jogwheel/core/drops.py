@@ -47,7 +47,7 @@ def _read_cache():
 def _write_cache(data):
     try:
         CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
-        CACHE_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        platforms.atomic_write_text(CACHE_FILE, json.dumps(data, indent=2), encoding="utf-8")
     except OSError:
         pass
 
@@ -208,7 +208,7 @@ def resolve_preview_stream(channel_id, video_id):
     yt_dlp = _import_ytdlp()
     watch_url = f"https://www.youtube.com/watch?v={video_id}"
     last_err = None
-    for clients in (["visionos", "web_safari"], ["mweb", "tv"]):
+    for idx, clients in enumerate((["android_vr"], ["visionos", "web_safari"], ["mweb", "tv"])):
         opts = {
             "format": "bestaudio[ext=m4a]/bestaudio/best",
             "noplaylist": True,
@@ -217,6 +217,11 @@ def resolve_preview_stream(channel_id, video_id):
             "socket_timeout": 15,
             "extractor_args": {"youtube": {"player_client": clients}},
         }
+        if idx > 0:
+            time.sleep(0.8)
+        cookie_file = platforms.config_dir() / "cookies.txt"
+        if cookie_file.is_file():
+            opts["cookiefile"] = str(cookie_file)
         try:
             with yt_dlp.YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(watch_url, download=False)
@@ -251,7 +256,7 @@ def _record_downloaded(out_dir, video_id, filename):
             data = {}
         data[video_id] = str(filename)
         try:
-            mp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+            platforms.atomic_write_text(mp, json.dumps(data, indent=2), encoding="utf-8")
         except OSError:
             pass
 
@@ -328,7 +333,7 @@ def download_track(job, channel_id, video_id, dest_dir):
         ]
         last_err = None
         raw_file = None
-        for clients in client_profiles:
+        for idx, clients in enumerate(client_profiles):
             ydl_opts = {
                 "format": "bestaudio[ext=m4a]/bestaudio/best",
                 "outtmpl": raw_tpl,
@@ -344,6 +349,8 @@ def download_track(job, channel_id, video_id, dest_dir):
                 "extractor_args": {"youtube": {"player_client": clients}},
                 "progress_hooks": [_on_progress],
             }
+            if idx > 0:
+                time.sleep(0.8)
             cookie_file = platforms.config_dir() / "cookies.txt"
             if cookie_file.is_file():
                 ydl_opts["cookiefile"] = str(cookie_file)

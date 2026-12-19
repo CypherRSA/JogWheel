@@ -14,13 +14,16 @@ from jogwheel import server, version
 
 
 def _running_url(start_port=8765):
+    import json
     for p in range(start_port, start_port + 20):
         url = f"http://127.0.0.1:{p}/"
         try:
-            with urllib.request.urlopen(url + "api/state", timeout=0.35) as r:
+            with urllib.request.urlopen(url + "api/health", timeout=0.35) as r:
                 if r.status == 200:
-                    return url
-        except (urllib.error.URLError, OSError, TimeoutError):
+                    data = json.loads(r.read().decode("utf-8", errors="ignore"))
+                    if isinstance(data, dict) and data.get("app") == "JogWheel":
+                        return url
+        except (urllib.error.URLError, OSError, TimeoutError, ValueError):
             continue
     return None
 

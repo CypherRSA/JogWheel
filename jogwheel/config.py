@@ -35,7 +35,7 @@ def save(data):
     clean = {k: data.get(k, DEFAULTS[k]) for k in DEFAULTS}
     p = path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(clean, indent=2), encoding="utf-8")
+    platforms.atomic_write_text(p, json.dumps(clean, indent=2), encoding="utf-8")
     return clean
 
 

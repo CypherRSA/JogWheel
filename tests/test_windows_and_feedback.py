@@ -154,10 +154,10 @@ class WindowsPackagingAndUpdaterTests(unittest.TestCase):
     def test_single_instance_reuses_running_server(self):
         class StateHandler(BaseHTTPRequestHandler):
             def do_GET(self):
-                if self.path == "/api/state":
+                if self.path == "/api/health":
                     self.send_response(200)
                     self.end_headers()
-                    self.wfile.write(b'{"version":"0.3.2"}')
+                    self.wfile.write(b'{"app":"JogWheel","version":"0.3.6"}')
                 else:
                     self.send_response(404)
                     self.end_headers()
