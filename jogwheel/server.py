@@ -510,6 +510,10 @@ class Handler(BaseHTTPRequestHandler):
                 cfg["debug_mode"] = bool(body["debug_mode"])
                 if cfg["debug_mode"]:
                     debug.log("settings", "Detailed debug mode enabled")
+            if "auto_check_updates" in body:
+                cfg["auto_check_updates"] = bool(body["auto_check_updates"])
+            if "update_channel" in body:
+                cfg["update_channel"] = "beta" if body.get("update_channel") == "beta" else "stable"
             cfg["onboarded"] = True
             return config.save(cfg)
         if route == "debug":

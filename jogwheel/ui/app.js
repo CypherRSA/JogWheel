@@ -1177,11 +1177,15 @@ const actions = {
           api("drops/channel?id=" + encodeURIComponent(cid)),
           api("drops/downloaded?id=" + encodeURIComponent(cid) + "&dest=" + encodeURIComponent(drops.dest)).catch(() => ({ downloaded: [], files: {} })),
         ]);
-        drops.catalog = cat;
         drops.catalogs[cid] = cat;
+        if (drops.activeId !== cid) return;
+        drops.catalog = cat;
         drops.downloaded = new Set(dlInfo.downloaded || []);
         drops.files = dlInfo.files || {};
-      } catch (e) { toast(e.message); }
+      } catch (e) {
+        if (drops.activeId === cid) toast(e.message);
+      }
+      if (drops.activeId !== cid) return;
       drops.loading = false;
       render();
       return;
@@ -1283,33 +1287,44 @@ const actions = {
   auto: () => edit("auto", []),
   newset: () => { ss.fresh = true; ss.phase = "pick"; ss.view = null; ss.exp.result = null; render(); },
   async "drop-open"(el) {
-    drops.activeId = el.dataset.cid;
+    const cid = el.dataset.cid;
+    drops.activeId = cid;
     drops.catalog = null;
     drops.filter = "";
     drops.loading = true;
     render();
     try {
       const [cat, dlInfo] = await Promise.all([
-        api("drops/channel?id=" + encodeURIComponent(drops.activeId)),
-        api("drops/downloaded?id=" + encodeURIComponent(drops.activeId) + "&dest=" + encodeURIComponent(drops.dest)).catch(() => ({ downloaded: [] })),
+        api("drops/channel?id=" + encodeURIComponent(cid)),
+        api("drops/downloaded?id=" + encodeURIComponent(cid) + "&dest=" + encodeURIComponent(drops.dest)).catch(() => ({ downloaded: [] })),
       ]);
+      drops.catalogs[cid] = cat;
+      if (drops.activeId !== cid) return;
       drops.catalog = cat;
-      drops.catalogs[drops.activeId] = cat;
       drops.downloaded = new Set(dlInfo.downloaded || []);
       drops.files = dlInfo.files || {};
-    } catch (e) { toast(e.message); }
+    } catch (e) {
+      if (drops.activeId === cid) toast(e.message);
+    }
+    if (drops.activeId !== cid) return;
     drops.loading = false;
     render();
   },
   "drop-back"() { drops.activeId = null; drops.catalog = null; render(); },
   async "drop-refresh"() {
-    if (!drops.activeId) return;
+    const cid = drops.activeId;
+    if (!cid) return;
     drops.loading = true; render();
     try {
-      drops.catalog = await api("drops/channel?id=" + encodeURIComponent(drops.activeId) + "&refresh=1");
-      drops.catalogs[drops.activeId] = drops.catalog;
+      const cat = await api("drops/channel?id=" + encodeURIComponent(cid) + "&refresh=1");
+      drops.catalogs[cid] = cat;
+      if (drops.activeId !== cid) return;
+      drops.catalog = cat;
       toast("Catalog updated.");
-    } catch (e) { toast(e.message); }
+    } catch (e) {
+      if (drops.activeId === cid) toast(e.message);
+    }
+    if (drops.activeId !== cid) return;
     drops.loading = false; render();
   },
   "drop-browse"() {
