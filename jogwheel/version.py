@@ -5,4 +5,4 @@ VERSION = "0.3.8"
 GITHUB_REPO = "CypherRSA/JogWheel"
 
 # Optional HTTPS relay endpoint for in-app bug reports and feature suggestions.
-FEEDBACK_URL = ""
+FEEDBACK_URL = "https://jogwheel-feedback.cyphersafx.workers.dev/"
