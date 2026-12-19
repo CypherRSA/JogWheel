@@ -808,24 +808,15 @@ async function pageSettings() {
 }
 
 /* ------------------------------------------------------------ router */
-let _loaderTimer = null;
-function showLoader(label = "Loading...", delayMs = 140) {
-  const el = $("#jw-loader"), txt = $("#jw-loader-label");
-  if (!el) return;
-  if (txt) txt.textContent = label;
-  clearTimeout(_loaderTimer);
-  if (delayMs <= 0) {
-    el.classList.add("show");
-  } else {
-    _loaderTimer = setTimeout(() => el.classList.add("show"), delayMs);
-  }
+const _splashStart = performance.now();
+function hideSplash(minMs = 650) {
+  const el = $("#jw-splash");
+  if (!el || el.classList.contains("hide")) return;
+  const wait = Math.max(0, minMs - (performance.now() - _splashStart));
+  setTimeout(() => el.classList.add("hide"), wait);
 }
-function hideLoader() {
-  clearTimeout(_loaderTimer);
-  _loaderTimer = null;
-  const el = $("#jw-loader");
-  if (el) el.classList.remove("show");
-}
+function showLoader() {}
+function hideLoader() {}
 const loaderSection = (title = "Loading...", subtitle = "") => {
   const widths = ["62%", "48%", "71%", "54%", "66%", "43%"];
   const rows = widths.map((w) => `<div class="jw-skel-row"><div class="jw-skel-bar" style="width:${w}"></div><div class="jw-skel-bar" style="width:72px"></div></div>`).join("");
@@ -1477,7 +1468,7 @@ async function folderPicker(start, onPick) {
 
 /* ------------------------------------------------------------ start */
 (async function boot() {
-  try { state = await api("state"); } catch (e) { hideLoader(); $("#app").innerHTML = `<p style="padding:30px">Couldn't reach JogWheel (${esc(e.message)}). Reload the page.</p>`; return; }
+  try { state = await api("state"); } catch (e) { hideSplash(0); $("#app").innerHTML = `<p style="padding:30px">Couldn't reach JogWheel (${esc(e.message)}). Reload the page.</p>`; return; }
   window.addEventListener("hashchange", render);
   window.addEventListener("scroll", updateTopBackButton, { passive: true });
   document.addEventListener("mouseover", (ev) => { const r = ev.target.closest(".rail"); if (r) r.classList.add("open"); });
@@ -1488,5 +1479,5 @@ async function folderPicker(start, onPick) {
   } catch (e) { /* nothing running */ }
   if (!location.hash) location.hash = state.profile.onboarded ? "#/home" : "#/welcome";
   else await render();
-  hideLoader();
+  hideSplash(650);
 })();

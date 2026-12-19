@@ -191,7 +191,12 @@ _PREVIEW_CACHE = {}
 _PREVIEW_LOCK = threading.Lock()
 
 
-def resolve_preview_stream(channel_id, video_id):
+def clear_preview_cache(video_id):
+    with _PREVIEW_LOCK:
+        _PREVIEW_CACHE.pop(video_id, None)
+
+
+def resolve_preview_stream(channel_id, video_id, force=False):
     """Resolve a direct audio stream URL for an approved creator's track (cached 15 min)."""
     ch = get_channel(channel_id)
     if not re.fullmatch(r"[A-Za-z0-9_-]{6,20}", str(video_id or "")):
@@ -203,12 +208,12 @@ def resolve_preview_stream(channel_id, video_id):
     now = time.time()
     with _PREVIEW_LOCK:
         cached = _PREVIEW_CACHE.get(video_id)
-        if cached and now - cached["ts"] < 900:
+        if not force and cached and now - cached["ts"] < 900:
             return cached
     yt_dlp = _import_ytdlp()
     watch_url = f"https://www.youtube.com/watch?v={video_id}"
     last_err = None
-    for idx, clients in enumerate((["android_vr"], ["visionos", "web_safari"], ["mweb", "tv"])):
+    for idx, clients in enumerate((["visionos", "web_safari"], ["mweb", "tv"], ["android_vr"])):
         opts = {
             "format": "bestaudio[ext=m4a]/bestaudio/best",
             "noplaylist": True,
@@ -240,10 +245,16 @@ def resolve_preview_stream(channel_id, video_id):
                     _PREVIEW_CACHE[video_id] = entry
                 return entry
         except Exception as e:
-            last_err = e
+            msg_e = str(e or "")
+            if "Premieres in" in msg_e:
+                raise ValueError("This upload hasn't premiered yet.")
+            if last_err is None or "DRM" not in str(last_err):
+                last_err = e
     msg = str(last_err or "")
     if "DRM" in msg:
         raise ValueError("This upload is DRM-protected by the rights holder and can't be previewed.")
+    if "Premieres in" in msg:
+        raise ValueError("This upload hasn't premiered yet.")
     raise ValueError("Couldn't start preview for this track right now.")
 
 
@@ -326,10 +337,9 @@ def download_track(job, channel_id, video_id, dest_dir):
         tmp_path = Path(tmp_dir)
         raw_tpl = str(tmp_path / "%(id)s.%(ext)s")
         client_profiles = [
-            ["android_vr"],
             ["visionos", "web_safari"],
             ["mweb", "tv"],
-            ["ios", "web"],
+            ["android_vr"],
         ]
         last_err = None
         raw_file = None
@@ -363,16 +373,24 @@ def download_track(job, channel_id, video_id, dest_dir):
             except Exception as e:
                 if e.__class__.__name__ == "Cancelled":
                     raise
-                last_err = e
+                msg_e = str(e or "")
+                if "Premieres in" in msg_e:
+                    raise ValueError("This upload hasn't premiered yet.")
+                if last_err is None or ("DRM" not in str(last_err) and "403" not in str(last_err)):
+                    last_err = e
                 debug.log("drops", f"Download attempt ({clients}) failed for {video_id}", e)
         if last_err is not None or raw_file is None:
             msg = str(last_err)
             if "DRM" in msg:
                 raise ValueError("This upload is DRM-protected by the rights holder and can't be downloaded.")
+            if "Premieres in" in msg:
+                raise ValueError("This upload hasn't premiered yet.")
             if "403" in msg:
                 raise ValueError("YouTube blocked this stream (403 Forbidden). It may be DRM- or region-restricted.")
             if "Sign in to confirm" in msg or "not a bot" in msg:
                 raise ValueError("YouTube asked to verify this network (often triggered by a VPN or shared IP). Disconnect any VPN or try again shortly.")
+            if "Requested format is not available" in msg:
+                raise ValueError("No downloadable audio format is available for this upload.")
             raise ValueError(msg[:180] or "Download failed.")
 
         if not raw_file.is_file():

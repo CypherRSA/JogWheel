@@ -214,3 +214,18 @@ td.flag small { display: block; font-weight: 400; color: var(--mist); }
 .jw-sec-sub{font-size:.82rem;color:#93B0BF;margin:0}
 @keyframes jw-shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
 @media (prefers-reduced-motion:reduce){.jw-skel-bar{animation:none}}
+
+/* ------------------------------------------------------------ splash screen */
+.jw-splash{position:fixed;inset:0;z-index:9995;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 42%,#0D2636 0%,#06131C 58%,#040B11 100%);opacity:1;visibility:visible;transition:opacity .38s ease,transform .38s ease,visibility .38s ease}
+.jw-splash.hide{opacity:0;transform:scale(1.03);visibility:hidden;pointer-events:none}
+.jw-splash-glow{position:absolute;width:320px;height:320px;border-radius:50%;background:radial-gradient(circle,rgba(245,182,58,.18) 0%,rgba(245,182,58,0) 70%);filter:blur(18px);animation:jw-pulse 2.2s ease-in-out infinite}
+.jw-splash-inner{position:relative;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center}
+.jw-splash-disc{width:104px;height:104px;margin-bottom:4px;filter:drop-shadow(0 12px 26px rgba(0,0,0,.5));animation:jw-spin 1.8s linear infinite}
+.jw-splash-disc svg{width:100%;height:100%;display:block}
+.jw-splash-title{margin:0;font-size:1.75rem;font-weight:700;letter-spacing:.03em;color:#F3F8FB}
+.jw-splash-sub{margin:0;font-size:.78rem;font-weight:600;letter-spacing:.22em;text-transform:uppercase;color:rgba(245,182,58,.86)}
+.jw-splash-bar{margin-top:12px;width:168px;height:3px;border-radius:3px;background:rgba(255,255,255,.08);overflow:hidden;position:relative}
+.jw-splash-bar i{position:absolute;inset:0;width:45%;border-radius:3px;background:linear-gradient(90deg,transparent,#F5B63A,transparent);animation:jw-sheen 1.15s ease-in-out infinite}
+@keyframes jw-pulse{0%,100%{transform:scale(.94);opacity:.7}50%{transform:scale(1.06);opacity:1}}
+@keyframes jw-sheen{0%{transform:translateX(-110%)}100%{transform:translateX(260%)}}
+@media (prefers-reduced-motion:reduce){.jw-splash-disc,.jw-splash-glow,.jw-splash-bar i{animation:none}}

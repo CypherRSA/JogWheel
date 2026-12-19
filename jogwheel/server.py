@@ -367,7 +367,7 @@ class Handler(BaseHTTPRequestHandler):
         if rng:
             hdrs["Range"] = rng
         req = urllib.request.Request(stream["url"], headers=hdrs)
-        with urllib.request.urlopen(req, timeout=20) as resp:
+        with urllib.request.urlopen(req, timeout=20, context=platforms.ssl_context()) as resp:
             status = getattr(resp, "status", 200) or 200
             self.send_response(status)
             self.send_header("Content-Type", resp.headers.get("Content-Type") or stream.get("ctype") or "audio/webm")
@@ -427,9 +427,17 @@ class Handler(BaseHTTPRequestHandler):
             aq = {k: v[0] for k, v in parse_qs(url.query).items()}
             if aq.get("t") != TOKEN:
                 return self._send(403, {"error": "Missing token."})
+            cid = aq.get("channel_id", "").strip()
+            vid = aq.get("video_id", "").strip()
             try:
-                stream = drops.resolve_preview_stream(aq.get("channel_id", "").strip(), aq.get("video_id", "").strip())
-                return self._proxy_remote_audio(stream)
+                stream = drops.resolve_preview_stream(cid, vid)
+                try:
+                    return self._proxy_remote_audio(stream)
+                except Exception as first_err:
+                    debug.log("drops", f"Cached preview failed for {vid}, retrying fresh", first_err)
+                    drops.clear_preview_cache(vid)
+                    stream = drops.resolve_preview_stream(cid, vid, force=True)
+                    return self._proxy_remote_audio(stream)
             except ValueError as e:
                 return self._send(400, {"error": str(e)})
             except (BrokenPipeError, ConnectionResetError):

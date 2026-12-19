@@ -11,20 +11,22 @@
 <div id="app"></div>
 <div id="modal"></div>
 <div id="dock" class="dock" hidden></div>
-<div id="jw-loader" class="jw-loader show" role="status" aria-live="polite" aria-label="Loading">
-  <div class="jw-loader-card">
-    <div class="jw-loader-disc" aria-hidden="true">
-      <svg viewBox="0 0 80 80">
-        <circle cx="40" cy="40" r="36" fill="#081620" stroke="#1D4155" stroke-width="2"/>
-        <circle cx="40" cy="40" r="28" fill="none" stroke="rgba(245,182,58,0.28)" stroke-width="2" stroke-dasharray="18 10"/>
-        <circle cx="40" cy="40" r="20" fill="none" stroke="#F5B63A" stroke-width="2.5" stroke-dasharray="32 94" stroke-linecap="round"/>
-        <circle cx="40" cy="40" r="8" fill="#F5B63A"/>
-        <circle cx="40" cy="40" r="3.2" fill="#081620"/>
-        <line x1="40" y1="12" x2="40" y2="21" stroke="#F5B63A" stroke-width="2.5" stroke-linecap="round"/>
+<div id="jw-splash" class="jw-splash" role="status" aria-live="polite" aria-label="Starting JogWheel">
+  <div class="jw-splash-glow" aria-hidden="true"></div>
+  <div class="jw-splash-inner">
+    <div class="jw-splash-disc" aria-hidden="true">
+      <svg viewBox="0 0 120 120">
+        <circle cx="60" cy="60" r="54" fill="#071520" stroke="#1D4155" stroke-width="2"/>
+        <circle cx="60" cy="60" r="44" fill="none" stroke="rgba(245,182,58,0.18)" stroke-width="1.5"/>
+        <circle cx="60" cy="60" r="36" fill="none" stroke="rgba(245,182,58,0.34)" stroke-width="2" stroke-dasharray="28 14"/>
+        <circle cx="60" cy="60" r="26" fill="none" stroke="#F5B63A" stroke-width="3" stroke-dasharray="46 118" stroke-linecap="round"/>
+        <circle cx="60" cy="60" r="11" fill="#F5B63A"/>
+        <circle cx="60" cy="60" r="4.5" fill="#071520"/>
+        <line x1="60" y1="16" x2="60" y2="30" stroke="#F5B63A" stroke-width="3" stroke-linecap="round"/>
       </svg>
     </div>
-    <div class="jw-loader-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-    <span class="jw-loader-label" id="jw-loader-label">Loading JogWheel...</span>
+    <h1 class="jw-splash-title">JogWheel</h1>
+    <div class="jw-splash-bar" aria-hidden="true"><i></i></div>
   </div>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
