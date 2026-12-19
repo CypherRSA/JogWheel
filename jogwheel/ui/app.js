@@ -761,6 +761,11 @@ async function pageSettings() {
             <option value="2" ${String(p.mp3_quality) === "2" ? "selected" : ""}>Standard (~190 kbps, smaller files)</option>
           </select>
         </label>
+        <label class="field"><span>Max simultaneous downloads</span>
+          <select id="set-maxdl" class="st-sel">
+            ${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<option value="${n}" ${Number(p.max_concurrent_downloads || 3) === n ? "selected" : ""}>${n}${n === 3 ? " (default)" : ""}</option>`).join("")}
+          </select>
+        </label>
         <div style="margin-top:4px"><button class="btn" data-act="save-advanced">Save preferences</button></div>
       </div>
       <div class="st-card">
@@ -1109,6 +1114,7 @@ const actions = {
         default_arc: $("#set-arc").value,
         mixing_style: $("#set-style").value,
         mp3_quality: $("#set-mp3q").value,
+        max_concurrent_downloads: Number($("#set-maxdl").value) || 3,
       });
       toast("Preferences saved.", true);
     } catch (e) { toast(e.message); }

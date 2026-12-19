@@ -13,7 +13,17 @@ DEFAULTS = {
     "mixing_style": "auto",
     "mp3_quality": "0",
     "debug_mode": False,
+    "max_concurrent_downloads": 3,
 }
+
+
+
+def _clamp_downloads(val):
+    try:
+        n = int(val)
+    except (TypeError, ValueError):
+        n = 3
+    return max(1, min(8, n))
 
 
 def path():
@@ -26,13 +36,16 @@ def load():
         return dict(DEFAULTS)
     try:
         data = json.loads(p.read_text(encoding="utf-8"))
-        return {**DEFAULTS, **{k: v for k, v in data.items() if k in DEFAULTS}}
+        merged = {**DEFAULTS, **{k: v for k, v in data.items() if k in DEFAULTS}}
+        merged["max_concurrent_downloads"] = _clamp_downloads(merged.get("max_concurrent_downloads"))
+        return merged
     except (OSError, ValueError):
         return dict(DEFAULTS)
 
 
 def save(data):
     clean = {k: data.get(k, DEFAULTS[k]) for k in DEFAULTS}
+    clean["max_concurrent_downloads"] = _clamp_downloads(clean.get("max_concurrent_downloads"))
     p = path()
     p.parent.mkdir(parents=True, exist_ok=True)
     platforms.atomic_write_text(p, json.dumps(clean, indent=2), encoding="utf-8")

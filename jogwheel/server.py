@@ -533,7 +533,7 @@ class Handler(BaseHTTPRequestHandler):
             cid = str(body.get("channel_id", "")).strip()
             vid = str(body.get("video_id", "")).strip()
             dest = str(body.get("dest", "")).strip()
-            return {"job": jobs.start(drops.download_track, cid, vid, dest).id}
+            return {"job": jobs.start(drops.download_track, cid, vid, dest, kind="download").id}
         if route == "setsorter/start" and method == "POST":
             folder = str(body.get("path", "")).strip()
             if not Path(folder).expanduser().is_dir():
