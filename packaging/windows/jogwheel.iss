@@ -19,7 +19,7 @@ PrivilegesRequiredOverridesAllowed=dialog
 OutputDir=..\..\dist
 OutputBaseFilename=JogWheel-Setup-{#AppVersion}
 SetupIconFile=jogwheel.ico
-UninstallDisplayIcon={app}\JogWheel.exe
+UninstallDisplayIcon={app}\jogwheel.ico
 Compression=lzma2/normal
 SolidCompression=yes
 WizardStyle=modern
@@ -34,12 +34,24 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "..\..\dist\JogWheel\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "jogwheel.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\JogWheel"; Filename: "{app}\JogWheel.exe"
+Name: "{group}\JogWheel"; Filename: "{app}\JogWheel.exe"; IconFilename: "{app}\jogwheel.ico"
 Name: "{group}\Uninstall JogWheel"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\JogWheel"; Filename: "{app}\JogWheel.exe"; Tasks: desktopicon
+Name: "{autodesktop}\JogWheel"; Filename: "{app}\JogWheel.exe"; IconFilename: "{app}\jogwheel.ico"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\JogWheel.exe"; Description: "Launch JogWheel"; Flags: nowait postinstall skipifsilent
 Filename: "{app}\JogWheel.exe"; Flags: nowait skipifnotsilent
+
+
+[Code]
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ResultCode: Integer;
+begin
+  Exec('taskkill.exe', '/F /T /IM JogWheel.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Sleep(500);
+  Result := '';
+end;

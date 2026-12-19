@@ -88,6 +88,19 @@ def estimate_bpm(y, sr, lo=75.0, hi=170.0):
         shift = 0.5 * (a - c) / denom if abs(denom) > 1e-12 else 0.0
         l = l + max(-1.0, min(1.0, shift))
     bpm = 60.0 * fps / l
+    # Guard against dotted-quarter (3:2) locks on syncopated grooves (e.g. ~75 vs ~113 BPM).
+    if bpm < 96.0 and bpm * 1.5 <= hi:
+        alt_lag = int(round(l * 2.0 / 3.0))
+        if lag_min <= alt_lag < len(ac) and ac[alt_lag] > 0.0:
+            # Confirm the 3:2 faster tempo has a strong fundamental beat peak.
+            if ac[alt_lag] >= 0.65 * max(ac[best_lag], 1e-9) and score_at(alt_lag) >= 0.72 * score_at(best_lag):
+                l_alt = alt_lag
+                if 1 <= l_alt < len(ac) - 1:
+                    a, b, c = ac[l_alt - 1], ac[l_alt], ac[l_alt + 1]
+                    denom = a - 2 * b + c
+                    shift = 0.5 * (a - c) / denom if abs(denom) > 1e-12 else 0.0
+                    l_alt = l_alt + max(-1.0, min(1.0, shift))
+                bpm = 60.0 * fps / l_alt
     while bpm < lo:
         bpm *= 2
     while bpm > hi:
@@ -112,6 +125,7 @@ def _load_via_ffmpeg(path, offset, duration, sr):
             [ffmpeg_bin, "-v", "error", "-ss", str(offset), "-t", str(duration),
              "-i", str(path), "-ac", "1", "-ar", str(sr), "-y", out],
             check=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
         )
         y, _ = librosa.load(out, sr=sr, mono=True)
     return y, sr

@@ -56,8 +56,23 @@ def parse_version(text):
     return tuple(nums + [0] * (3 - len(nums)))
 
 
+def _version_key(text):
+    raw = str(text or "").lstrip("vV")
+    base = parse_version(raw)
+    if "-" not in raw:
+        return (*base, 1, 0)
+    pre = raw.split("-", 1)[1]
+    nums = [int(n) for n in re.findall(r"\d+", pre)]
+    return (*base, 0, nums[0] if nums else 0)
+
+
+def update_channel():
+    from . import config
+    return "beta" if config.load().get("update_channel") == "beta" else "stable"
+
+
 def is_newer(latest, current=None):
-    return parse_version(latest) > parse_version(current or VERSION)
+    return _version_key(latest) > _version_key(current or VERSION)
 
 
 def configured(repo=GITHUB_REPO):
@@ -154,18 +169,28 @@ def _download(url, dest, max_bytes, progress=None, retries=3):
     raise UpdateError("Couldn't download the update. Check your internet connection and try again.")
 
 
-def check():
+def check(channel=None):
     """What's the latest release, and can this copy install it?"""
+    ch = "beta" if (channel or update_channel()) == "beta" else "stable"
     base = {"current": VERSION, "configured": configured(), "signing_ready": signing_ready(),
             "can_self_update": can_self_update(), "git_checkout": (not is_windows_installer_mode()) and (app_root() / ".git").exists(),
             "previous_failure": previous_failure(), "newer": False, "signed": False,
-            "can_install": False, "blocked": None}
+            "can_install": False, "blocked": None, "channel": ch, "prerelease": False}
     if not base["configured"]:
         return {**base, "message": "Updates aren't set up yet: set GITHUB_REPO in jogwheel/version.py."}
     try:
-        data = _fetch_json(API.format(repo=GITHUB_REPO))
+        if ch == "beta":
+            list_url = f"https://api.github.com/repos/{GITHUB_REPO}/releases?per_page=15"
+            releases = _fetch_json(list_url)
+            valid = [r for r in (releases or []) if isinstance(r, dict) and not r.get("draft") and r.get("tag_name")]
+            if not valid:
+                return {**base, "message": "No releases found yet."}
+            data = max(valid, key=lambda r: _version_key(r.get("tag_name", "")))
+        else:
+            data = _fetch_json(API.format(repo=GITHUB_REPO))
     except UpdateError as e:
         return {**base, "message": str(e)}
+    base["prerelease"] = bool(data.get("prerelease"))
 
     latest = data.get("tag_name", "")
     ver = latest.lstrip("vV")
@@ -345,15 +370,17 @@ def download_and_apply(job, info, root=None):
             if shutil.disk_usage(tmp).free < need or shutil.disk_usage(root).free < need:
                 raise UpdateError("Not enough free disk space to update safely.")
 
+            dl_span = 80 if (info.get("installer_mode") or is_windows_installer_mode()) else 50
+
             def dl(done, total):
-                job.update(5 + int(50 * done / total) if total else 10, 100, "Downloading the update")
+                job.update(5 + int(dl_span * done / total) if total else 10, 100, "Downloading the update")
 
             job.update(5, 100, "Downloading the update")
             zip_path, sig_path = tmp / "update.zip", tmp / "update.sig"
             _download(zip_url, zip_path, MAX_INSTALLER_DOWNLOAD if (info.get('installer_mode') or is_windows_installer_mode()) else MAX_DOWNLOAD, dl)
             _download(sig_url, sig_path, 4096)
 
-            job.update(60, 100, "Checking the signature")
+            job.update(90 if (info.get("installer_mode") or is_windows_installer_mode()) else 60, 100, "Checking the signature")
             if not signing.verify_hex(update_key.PUBLIC_KEY_HEX, zip_path.read_bytes(),
                                       sig_path.read_text(encoding="utf-8", errors="ignore")):
                 raise UpdateError("The update's signature did not match, so it was NOT installed. "
@@ -410,7 +437,12 @@ def launch_pending_installer():
     if not exe.is_file():
         return False
     try:
-        subprocess.Popen([str(exe), "/SILENT"], close_fds=True)
+        flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        subprocess.Popen(
+            [str(exe), "/SILENT", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"],
+            close_fds=True,
+            creationflags=flags if os.name == "nt" else 0,
+        )
         return True
     except OSError:
         return False

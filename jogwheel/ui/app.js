@@ -705,6 +705,16 @@ async function pageSettings() {
       <div class="st-card">
         <div class="st-head"><h2>Updates</h2><span class="tag" style="color:var(--amber);border-color:rgba(245,182,58,.4)">v${esc(state.version)}</span></div>
         <p class="muted" style="margin:0">Signed releases are verified automatically before anything is installed.</p>
+        <label class="checkrow" style="margin:6px 0 4px">
+          <input type="checkbox" id="set-auto-upd" data-act="toggle-auto-update" ${p.auto_check_updates !== false ? "checked" : ""}>
+          <span><b>Automatically check for updates on launch</b><br><small class="muted">Notifies you with a popup when a newer release is ready for your channel.</small></span>
+        </label>
+        <label class="field" style="margin:4px 0 8px"><span>Release channel</span>
+          <select id="set-upd-ch" class="st-sel" data-act="change-update-channel">
+            <option value="stable" ${(p.update_channel || "stable") !== "beta" ? "selected" : ""}>Stable (recommended)</option>
+            <option value="beta" ${p.update_channel === "beta" ? "selected" : ""}>Beta (early access)</option>
+          </select>
+        </label>
         <div><button class="btn" data-act="check-update">Check for updates</button></div>
         <div id="upd"></div>
       </div>
@@ -972,20 +982,47 @@ async function trackAnalysis(id) {
   }
 }
 
+function formatReleaseNotes(notes) {
+  return String(notes || "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      let safe = esc(line);
+      safe = safe.replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
+      safe = safe.replace(/(https:\/\/[^\s<]+)/g, (url) => {
+        const label = url.includes("/compare/") ? "View full changelog" : url;
+        return `<a href="${url}" target="_blank" rel="noopener" style="color:var(--lagoon);text-decoration:underline">${label}</a>`;
+      });
+      return `<div style="margin:4px 0">${safe}</div>`;
+    })
+    .join("");
+}
+
 function updateHtml(i) {
-  const out = [`<p>${esc(i.message)}</p>`];
-  if (i.previous_failure) out.push(`<p class="fine" style="color:var(--coral)">Version ${esc(i.previous_failure.version)} didn't start on this computer (${esc(i.previous_failure.reason)}), so JogWheel went back to the version you had.</p>`);
-  if (i.newer) {
-    if (i.size || i.signed) out.push(`<p class="fine">${i.size ? "Download size " + fmtBytes(i.size) + ". " : ""}${i.signed ? "This release is signed, and JogWheel checks the signature before installing anything." : ""}</p>`);
-    if (i.notes) out.push(`<p class="fine" style="white-space:pre-wrap">${esc(i.notes)}</p>`);
-    if (i.can_install) out.push('<button class="btn" data-act="apply-update">Update now</button>');
-    else {
-      if (i.blocked_message) out.push(`<p class="fine">${esc(i.blocked_message)}</p>`);
-      if (i.blocked === "failed_before") out.push('<button class="btn ghost" data-act="apply-update" data-force="1">Try again anyway</button>');
-      if (i.page && i.blocked !== "git") out.push(`<a class="btn ghost" href="${esc(i.page)}" target="_blank" rel="noopener">Open release page</a>`);
-    }
+  const betaBadge = i.prerelease ? ' <span class="tag" style="margin-left:6px;color:var(--amber);border-color:rgba(245,182,58,.45)">Beta</span>' : "";
+  const parts = [`<p style="margin:0 0 8px"><b>${esc(i.message)}</b>${betaBadge}</p>`];
+  if (i.previous_failure) {
+    parts.push(`<p class="fine" style="color:var(--coral);margin:0 0 10px">Version ${esc(i.previous_failure.version)} didn't start on this computer (${esc(i.previous_failure.reason)}), so JogWheel went back to the version you had.</p>`);
   }
-  return out.join(" ");
+  if (i.newer) {
+    const meta = [];
+    if (i.size) meta.push(`Size: ${fmtBytes(i.size)}`);
+    if (i.signed) meta.push("Signed and verified");
+    if (meta.length) parts.push(`<p class="fine" style="margin:0 0 10px">${esc(meta.join(" · "))}</p>`);
+    if (i.notes) {
+      parts.push(`<div class="fine" style="background:#081620;border:1px solid #1D4155;border-radius:10px;padding:10px 12px;margin:0 0 14px;line-height:1.5;word-break:break-word">${formatReleaseNotes(i.notes)}</div>`);
+    }
+    const btns = [];
+    if (i.can_install) btns.push('<button class="btn" data-act="apply-update">Update now</button>');
+    else {
+      if (i.blocked_message) parts.push(`<p class="fine" style="margin:0 0 10px">${esc(i.blocked_message)}</p>`);
+      if (i.blocked === "failed_before") btns.push('<button class="btn ghost" data-act="apply-update" data-force="1">Try again anyway</button>');
+      if (i.page && i.blocked !== "git") btns.push(`<a class="btn ghost" href="${esc(i.page)}" target="_blank" rel="noopener">Open release page</a>`);
+    }
+    if (btns.length) parts.push(`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">${btns.join("")}</div>`);
+  }
+  return `<div style="margin-top:12px;padding-top:12px;border-top:1px solid rgba(255,255,255,.08)">${parts.join("")}</div>`;
 }
 
 const actions = {
@@ -1327,6 +1364,19 @@ const actions = {
       toast("Could not copy automatically. Select and copy the text manually.");
     }
   },
+  async "toggle-auto-update"(el) {
+    try {
+      state.profile = await api("profile", { auto_check_updates: !!el.checked });
+      toast(el.checked ? "Auto-update checks turned on." : "Auto-update checks turned off.", true);
+    } catch (e) { toast(e.message); }
+  },
+  async "change-update-channel"(el) {
+    try {
+      const ch = el.value === "beta" ? "beta" : "stable";
+      state.profile = await api("profile", { update_channel: ch });
+      toast(ch === "beta" ? "Switched to Beta channel (early access)." : "Switched to Stable channel.", true);
+    } catch (e) { toast(e.message); }
+  },
   async "check-update"() {
     const box = $("#upd"); box.innerHTML = '<p class="muted">Checking</p>';
     try { state.update = await api("update/check"); box.innerHTML = updateHtml(state.update); }
@@ -1365,6 +1415,7 @@ actions["toggle-rail"] = () => {
   railPinned = !railPinned;
   localStorage.setItem("jw_rail_pinned", railPinned ? "1" : "0");
   render();
+  setTimeout(maybeAutoCheckUpdate, 1500);
 };
 
 document.addEventListener("click", (ev) => {
@@ -1470,6 +1521,61 @@ async function folderPicker(start, onPick) {
   };
   document.addEventListener("keydown", esc_);
   load(start);
+}
+
+
+function showUpdatePopup(info) {
+  if (!info || !info.newer) return;
+  const ver = String(info.latest || info.message || "");
+  try {
+    if (sessionStorage.getItem("jw_upd_dismissed") === ver) return;
+  } catch {}
+  if (document.getElementById("jw-upd-modal")) return;
+
+  const modal = document.createElement("div");
+  modal.id = "jw-upd-modal";
+  modal.style.cssText = "position:fixed;inset:0;z-index:9998;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(4,12,18,.72);backdrop-filter:blur(6px)";
+  const badge = info.prerelease
+    ? '<span class="tag" style="color:var(--amber);border-color:rgba(245,182,58,.45)">Beta</span>'
+    : '<span class="tag" style="color:var(--lagoon);border-color:rgba(45,212,191,.45)">Stable</span>';
+  modal.innerHTML = `<div class="st-card" style="width:min(460px,100%);margin:0;box-shadow:0 24px 60px rgba(0,0,0,.55)">
+    <div class="st-head"><h2>Update available</h2>${badge}</div>
+    <p style="margin:0 0 8px">${esc(info.message)}</p>
+    ${info.size ? `<p class="fine" style="margin:0 0 10px">Download size: ${fmtBytes(info.size)}${info.signed ? " · Signed and verified" : ""}</p>` : ""}
+    ${info.notes ? `<div class="fine" style="background:#081620;border:1px solid #1D4155;border-radius:10px;padding:10px 12px;margin:0 0 14px;max-height:180px;overflow:auto;line-height:1.5;word-break:break-word">${formatReleaseNotes(info.notes)}</div>` : ""}
+    <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:4px">
+      <button class="btn ghost" id="jw-upd-later">Later</button>
+      <button class="btn" id="jw-upd-go">${info.can_install ? "Update now" : "View update"}</button>
+    </div>
+  </div>`;
+  document.body.appendChild(modal);
+
+  const close = (dismiss) => {
+    if (dismiss) {
+      try { sessionStorage.setItem("jw_upd_dismissed", ver); } catch {}
+    }
+    modal.remove();
+  };
+  modal.querySelector("#jw-upd-later").onclick = () => close(true);
+  modal.querySelector("#jw-upd-go").onclick = () => {
+    state.update = info;
+    close(false);
+    location.hash = "#/settings";
+    setTimeout(() => {
+      const box = $("#upd");
+      if (box) box.innerHTML = updateHtml(info);
+    }, 120);
+  };
+  modal.onclick = (e) => { if (e.target === modal) close(true); };
+}
+
+async function maybeAutoCheckUpdate() {
+  if (state.profile && state.profile.auto_check_updates === false) return;
+  try {
+    const info = await api("update/check");
+    state.update = info;
+    if (info && info.newer) showUpdatePopup(info);
+  } catch {}
 }
 
 /* ------------------------------------------------------------ start */
