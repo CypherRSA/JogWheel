@@ -549,7 +549,7 @@ async function pageFind() {
       </section>
       <div id="dl-overall" class="working" style="display:none;padding:12px 0"><div class="bar"><i id="dlbar" style="width:10%"></i></div><p id="dlmsg" class="fine"></p></div>
       ${playerHtml()}
-      ${drops.loading && !cat ? `<p class="muted">Loading uploads from ${esc(ch.name)}… (first load can take ~20s for big catalogs)</p>` : `
+      ${drops.loading && !cat ? loaderSection(`Loading uploads from ${ch.name}...`, "First load can take ~20s for big catalogs.") : `
       <div class="summary">
         <label class="field" style="flex:1;max-width:420px"><span>Filter ${cat ? cat.count : 0} uploads</span>
           <input type="text" data-bind="drops.filter" value="${esc(drops.filter)}" placeholder="Type track title or remix…" autocomplete="off"></label>
@@ -826,6 +826,30 @@ function hideLoader() {
   const el = $("#jw-loader");
   if (el) el.classList.remove("show");
 }
+const loaderSection = (title = "Loading...", subtitle = "") => {
+  const widths = ["62%", "48%", "71%", "54%", "66%", "43%"];
+  const rows = widths.map((w) => `<div class="jw-skel-row"><div class="jw-skel-bar" style="width:${w}"></div><div class="jw-skel-bar" style="width:72px"></div></div>`).join("");
+  return `<div class="jw-sec-wrap" role="status" aria-live="polite">
+    <div class="jw-skel-rows" aria-hidden="true">${rows}</div>
+    <div class="jw-sec-overlay">
+      <div class="jw-sec-card">
+        <div class="jw-loader-disc" aria-hidden="true">
+          <svg viewBox="0 0 80 80">
+            <circle cx="40" cy="40" r="36" fill="#081620" stroke="#1D4155" stroke-width="2"/>
+            <circle cx="40" cy="40" r="28" fill="none" stroke="rgba(245,182,58,0.28)" stroke-width="2" stroke-dasharray="18 10"/>
+            <circle cx="40" cy="40" r="20" fill="none" stroke="#F5B63A" stroke-width="2.5" stroke-dasharray="32 94" stroke-linecap="round"/>
+            <circle cx="40" cy="40" r="8" fill="#F5B63A"/>
+            <circle cx="40" cy="40" r="3.2" fill="#081620"/>
+            <line x1="40" y1="12" x2="40" y2="21" stroke="#F5B63A" stroke-width="2.5" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="jw-loader-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        <span class="jw-loader-label">${esc(title)}</span>
+        ${subtitle ? `<p class="jw-sec-sub">${esc(subtitle)}</p>` : ""}
+      </div>
+    </div>
+  </div>`;
+};
 const loaderInline = (label = "Loading...") => `<div class="jw-sec-load" role="status"><span class="jw-mini-disc" aria-hidden="true"></span><span>${esc(label)}</span></div>`;
 
 async function render() {

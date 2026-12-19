@@ -202,3 +202,15 @@ td.flag small { display: block; font-weight: 400; color: var(--mist); }
 @keyframes jw-spin{to{transform:rotate(360deg)}}
 @keyframes jw-eq{0%,100%{height:4px;opacity:.55}50%{height:14px;opacity:1}}
 @media (prefers-reduced-motion:reduce){.jw-loader-disc,.jw-loader-eq i,.jw-sec-load .jw-mini-disc{animation:none}}
+
+.jw-sec-wrap{position:relative;margin-top:16px;min-height:280px;border-radius:14px;border:1px solid #1D4155;background:#091924;overflow:hidden}
+.jw-skel-rows{padding:14px 18px;display:flex;flex-direction:column;gap:14px;filter:blur(1.5px);opacity:.65}
+.jw-skel-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:8px 0;border-bottom:1px solid rgba(29,65,85,.45)}
+.jw-skel-row:last-child{border-bottom:none}
+.jw-skel-bar{height:12px;border-radius:6px;background:linear-gradient(90deg,#122B3B 25%,#1B3F56 50%,#122B3B 75%);background-size:220% 100%;animation:jw-shimmer 1.6s ease-in-out infinite}
+.jw-sec-overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(5,16,24,.38);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.jw-sec-card{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:22px 28px;border-radius:16px;background:rgba(13,34,48,.86);border:1px solid rgba(245,182,58,.24);box-shadow:0 14px 36px rgba(0,0,0,.38);max-width:420px}
+.jw-sec-card .jw-loader-disc{width:52px;height:52px}
+.jw-sec-sub{font-size:.82rem;color:#93B0BF;margin:0}
+@keyframes jw-shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){.jw-skel-bar{animation:none}}
