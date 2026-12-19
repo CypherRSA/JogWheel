@@ -36,7 +36,7 @@ def tempo_note(tracks, s):
         else:
             groups[-1].append(v)
     if len(groups) > 1:
-        parts = ", ".join(f"~{sum(g) / len(g):.0f} BPM ({len(g)} tracks)" for g in groups)
+        parts = ", ".join(f"~{sum(g) / len(g):.0f} BPM ({len(g)} track{'' if len(g) == 1 else 's'})" for g in groups)
         return f"Tempo groups: {parts}. Tracks in different groups are hard to mix into each other."
     return None
 

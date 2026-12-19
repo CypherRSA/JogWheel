@@ -65,11 +65,22 @@ def _eta(times, remaining):
     return int(sum(recent) / len(recent) * remaining)
 
 
-def _analyse_job(job, folder):
+def _analyse_job(job, source):
     job.detail = {"stage": "scanning"}
-    files = analysis.collect([folder])
+    sources = source if isinstance(source, (list, tuple)) else [source]
+    raw_files = analysis.collect(sources)
+    seen, files = set(), []
+    for f in raw_files:
+        try:
+            key = str(f.resolve())
+        except OSError:
+            key = str(f)
+        if key not in seen:
+            seen.add(key)
+            files.append(f)
     if not files:
-        raise ValueError("No audio files found in that folder.")
+        raise ValueError("No audio files found in your selection.")
+    folder = sources[0] if len(sources) == 1 and Path(sources[0]).expanduser().is_dir() else str(files[0].parent)
     cache, n = analysis.load_cache(), len(files)
 
     plans = []  # (file, tags, needs a full audio analysis?)
@@ -212,7 +223,7 @@ def _list_dir(path):
         p = p.resolve()
         if not p.is_dir():
             p = p.parent if p.exists() else platforms.music_dir()
-        dirs, audio = [], 0
+        dirs, files = [], []
         for e in sorted(p.iterdir(), key=lambda x: x.name.lower()):
             if e.name.startswith("."):
                 continue
@@ -220,12 +231,14 @@ def _list_dir(path):
                 if e.is_dir():
                     dirs.append({"name": e.name, "path": str(e)})
                 elif e.suffix.lower() in analysis.AUDIO_EXT:
-                    audio += 1
+                    st = e.stat()
+                    files.append({"name": e.name, "path": str(e), "size": st.st_size})
             except OSError:
                 pass
     except OSError as e:
         raise ValueError(f"Can't open that folder ({e.__class__.__name__}).")
-    return {"path": str(p), "parent": str(p.parent) if p.parent != p else None, "dirs": dirs, "audio": audio,
+    return {"path": str(p), "parent": str(p.parent) if p.parent != p else None, "dirs": dirs,
+            "files": files, "audio": len(files),
             "home": str(Path.home()), "music": str(platforms.music_dir())}
 
 
@@ -535,6 +548,12 @@ class Handler(BaseHTTPRequestHandler):
             dest = str(body.get("dest", "")).strip()
             return {"job": jobs.start(drops.download_track, cid, vid, dest, kind="download").id}
         if route == "setsorter/start" and method == "POST":
+            raw_paths = body.get("paths")
+            if isinstance(raw_paths, list) and raw_paths:
+                cleaned = [str(Path(str(x)).expanduser()) for x in raw_paths if str(x).strip() and Path(str(x)).expanduser().exists()]
+                if not cleaned:
+                    raise ValueError("None of the selected files or folders exist.")
+                return {"job": jobs.start(_analyse_job, cleaned, kind="setsorter").id}
             folder = str(body.get("path", "")).strip()
             if not Path(folder).expanduser().is_dir():
                 raise ValueError("That folder doesn't exist.")
