@@ -360,12 +360,23 @@ async function pageSetsorter() {
   if (ss.phase === "result") return resultHtml();
   const folder = ss.folder || state.profile.last_folder || "";
   const queue = Array.isArray(ss.queue) ? ss.queue : [];
-  const labelOf = (fp) => { const parts = String(fp).split(/[\\/]/).filter(Boolean); return parts.length ? parts[parts.length - 1] : String(fp); };
+  const splitPath = (fp) => {
+    const parts = String(fp).split(/[\\/]/).filter(Boolean);
+    return { name: parts.length ? parts[parts.length - 1] : String(fp), dir: parts.length > 1 ? parts[parts.length - 2] : "" };
+  };
   const queueHtml = queue.length
     ? `<div class="ss-queue">
-        <div class="ss-queue-head"><b>Queued (${queue.length} item${queue.length === 1 ? "" : "s"})</b>
-          <button class="btn ghost small" data-act="ss-clear-queue">Clear all</button></div>
-        <div class="ss-chips">${queue.map((fp, i) => `<span class="ss-chip" title="${esc(fp)}"><span>${esc(labelOf(fp))}</span><button type="button" data-act="ss-rm-queue" data-idx="${i}" aria-label="Remove ${esc(labelOf(fp))}">x</button></span>`).join("")}</div>
+        <div class="ss-queue-head">
+          <b>Selected tracks (${queue.length})</b>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button class="btn ghost small" data-act="browse-tracks">Add more</button>
+            <button class="btn ghost small" data-act="ss-clear-queue">Clear all</button>
+          </div>
+        </div>
+        <div class="ss-qlist">${queue.map((fp, i) => {
+          const info = splitPath(fp);
+          return `<div class="ss-qrow" title="${esc(fp)}"><span class="ss-qname">${esc(info.name)}</span>${info.dir ? `<span class="ss-qdir">${esc(info.dir)}</span>` : ""}<button type="button" data-act="ss-rm-queue" data-idx="${i}" aria-label="Remove ${esc(info.name)}">x</button></div>`;
+        }).join("")}</div>
       </div>`
     : "";
   return `<header><h1>SetSorter</h1><p class="muted" style="margin-top:8px">Add tracks from any folder. Order does not matter—JogWheel analyses key, BPM, and energy and builds a smooth harmonic flow.</p></header>
@@ -380,7 +391,6 @@ async function pageSetsorter() {
         <p>Drag audio files here (in desktop mode), or browse folders and pick individual tracks.</p>
         <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
           <button class="btn" data-act="browse-tracks">Add tracks</button>
-          <button class="btn ghost" data-act="browse">Browse folder</button>
         </div>
       </div>
       ${queueHtml}
@@ -1050,7 +1060,24 @@ function updateHtml(i) {
 }
 
 const actions = {
-  browse: () => folderPicker($("#folder").value, (p) => { ss.folder = p; $("#folder").value = p; }),
+  browse: () => folderPicker(($("#folder") && $("#folder").value) || ss.folder || state.profile.last_folder || "", async (p) => {
+    ss.folder = p;
+    if ($("#folder")) $("#folder").value = p;
+    try {
+      const listing = await api("fs?path=" + encodeURIComponent(p));
+      const files = Array.isArray(listing.files) ? listing.files.map((f) => f.path) : [];
+      if (files.length) {
+        const cur = new Set(Array.isArray(ss.queue) ? ss.queue : []);
+        for (const fp of files) cur.add(fp);
+        ss.queue = Array.from(cur);
+        ss.fresh = true;
+        render();
+        toast(`Added ${files.length} track${files.length === 1 ? "" : "s"} from folder.`, true);
+      } else {
+        toast("No audio files directly in that folder.");
+      }
+    } catch (e) { toast(e.message); }
+  }),
   "browse-tracks": () => folderPicker(ss.folder || state.profile.last_folder || "", (paths) => {
     ss.queue = paths;
     ss.fresh = true;
@@ -1092,6 +1119,11 @@ const actions = {
     window.scrollTo({ top: 0, behavior: "smooth" });
   },
   "nav-back"() {
+    if ($("#modal") && $("#modal").innerHTML.trim()) {
+      const btn = $("#modal").querySelector("[data-close]");
+      if (btn) btn.click();
+      return;
+    }
     if (currentRoute() === "find" && drops.activeId) {
       drops.activeId = null;
       drops.catalog = null;
@@ -1542,7 +1574,25 @@ async function folderPicker(start, onPick, opts) {
   const picked = new Set(Array.isArray(opts && opts.initial) ? opts.initial : []);
   let d, drives = [];
   try { drives = (await api("drives")).drives; } catch (e) { /* none */ }
-  const close = () => { $("#modal").innerHTML = ""; $("#modal").onclick = null; $("#modal").onchange = null; document.removeEventListener("keydown", esc_); };
+  let active = true;
+  let closedViaPop = false;
+  const close = () => {
+    if (!active) return;
+    active = false;
+    $("#modal").innerHTML = "";
+    $("#modal").onclick = null;
+    $("#modal").onchange = null;
+    document.removeEventListener("keydown", esc_);
+    window.removeEventListener("popstate", onPop);
+    window.removeEventListener("hashchange", close);
+    if (!closedViaPop && history.state && history.state.jwModal) {
+      history.back();
+    }
+  };
+  const onPop = () => {
+    closedViaPop = true;
+    close();
+  };
   const esc_ = (e) => e.key === "Escape" && close();
   const fmtSize = (n) => (typeof fmtBytes === "function" && n ? fmtBytes(n) : "");
   async function load(p) {
@@ -1551,9 +1601,9 @@ async function folderPicker(start, onPick, opts) {
   }
   function draw() {
     const files = Array.isArray(d.files) ? d.files : [];
-    const folderChecked = picked.has(d.path);
+    const folderChecked = files.length > 0 ? files.every((f) => picked.has(f.path)) : picked.has(d.path);
     const allFilesSelected = files.length > 0 && files.every((f) => picked.has(f.path));
-    const dirsHtml = `${d.parent ? `<li><button data-go="${esc(d.parent)}">.. up one level</button></li>` : ""}${d.dirs.map((x) => `<li><button data-go="${esc(x.path)}">${esc(x.name)}${picked.has(x.path) ? ' <span class="muted">(added)</span>' : ""}</button></li>`).join("")}`;
+    const dirsHtml = `${d.parent ? (() => { const pp = String(d.parent).split(/[\\/]/).filter(Boolean); const pname = pp.length ? pp[pp.length - 1] : ""; return `<li><button data-go="${esc(d.parent)}">&larr; ${pname ? `Back to ${esc(pname)}` : "Back"}</button></li>`; })() : ""}${d.dirs.map((x) => `<li><button data-go="${esc(x.path)}">${esc(x.name)}${picked.has(x.path) ? ' <span class="muted">(added)</span>' : ""}</button></li>`).join("")}`;
     const filesHeader = files.length
       ? `<div class="fp-sec"><span>Audio files (${files.length})</span>${isTracks ? `<button class="btn ghost small" data-sel-all>${allFilesSelected ? "Clear folder" : "Select all in folder"}</button>` : ""}</div>`
       : "";
@@ -1571,7 +1621,7 @@ async function folderPicker(start, onPick, opts) {
     const footRight = isTracks
       ? `<button class="btn ghost" data-add-folder>${folderChecked ? "Remove folder" : "Add this folder"}</button> <button class="btn ghost" data-close>Cancel</button> <button class="btn" data-use-tracks>Done (${picked.size})</button>`
       : `<button class="btn ghost" data-close>Cancel</button> <button class="btn" data-use>Use this folder</button>`;
-    $("#modal").innerHTML = `<div class="dialog${isTracks ? " wide" : ""}" role="dialog" aria-modal="true" aria-label="${title}"><header><h3>${title}</h3></header>
+    $("#modal").innerHTML = `<div class="dialog${isTracks ? " wide" : ""}" role="dialog" aria-modal="true" aria-label="${title}"><header><h3>${title}</h3><button type="button" class="fp-close" data-close aria-label="Close">x</button></header>
       <div class="path">${esc(d.path)}</div>
       <div class="quick"><button class="btn ghost small" data-go="${esc(d.music)}">Music</button><button class="btn ghost small" data-go="${esc(d.home)}">Home</button>
         ${drives.map((x) => `<button class="btn ghost small" data-go="${esc(x.path)}">${esc(x.label)}</button>`).join("")}</div>
@@ -1593,8 +1643,17 @@ async function folderPicker(start, onPick, opts) {
       return draw();
     }
     if (t.closest("[data-add-folder]")) {
-      if (picked.has(d.path)) picked.delete(d.path);
-      else picked.add(d.path);
+      const files = Array.isArray(d.files) ? d.files : [];
+      if (files.length) {
+        const allSel = files.every((f) => picked.has(f.path));
+        for (const f of files) {
+          if (allSel) picked.delete(f.path);
+          else picked.add(f.path);
+        }
+      } else {
+        if (picked.has(d.path)) picked.delete(d.path);
+        else picked.add(d.path);
+      }
       return draw();
     }
     if (t.closest("[data-use-tracks]")) {
@@ -1610,7 +1669,12 @@ async function folderPicker(start, onPick, opts) {
     else picked.delete(cb.dataset.file);
     draw();
   };
+  if (!(history.state && history.state.jwModal)) {
+    try { history.pushState({ jwModal: true }, "", location.href); } catch (e) {}
+  }
   document.addEventListener("keydown", esc_);
+  window.addEventListener("popstate", onPop);
+  window.addEventListener("hashchange", close);
   load(start);
 }
 

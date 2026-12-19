@@ -150,14 +150,16 @@ td.flag small { display: block; font-weight: 400; color: var(--mist); }
 /* modal + toast */
 #modal:empty { display: none; }
 #modal { position: fixed; inset: 0; background: rgba(5, 14, 20, .72); display: grid; place-items: center; padding: 16px; z-index: 10; }
-.dialog { background: var(--hull); border: 1px solid var(--line); border-radius: 14px; width: min(560px, 100%); max-height: 86vh; display: grid; grid-template-rows: auto auto 1fr auto; overflow: hidden; }
-.dialog header { padding: 16px 18px 6px; }
-.dialog .path { color: var(--mist); font-size: 13px; word-break: break-all; padding: 0 18px 8px; }
-.dialog .quick { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 18px 10px; }
-.dialog ul { list-style: none; margin: 0; padding: 0; overflow: auto; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--deep); }
+.dialog { background: var(--hull); border: 1px solid var(--line); border-radius: 14px; width: min(560px, 100%); max-height: 86vh; display: flex; flex-direction: column; overflow: hidden; }
+.dialog header { padding: 16px 18px 6px; flex: 0 0 auto; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.dialog .fp-close { background: transparent; border: 0; color: var(--mist); font-size: 20px; line-height: 1; cursor: pointer; padding: 2px 6px; border-radius: 6px; }
+.dialog .fp-close:hover { color: var(--foam); background: rgba(255,255,255,.06); }
+.dialog .path { color: var(--mist); font-size: 13px; word-break: break-all; padding: 0 18px 8px; flex: 0 0 auto; }
+.dialog .quick { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 18px 10px; flex: 0 0 auto; }
+.dialog ul { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1 1 auto; min-height: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--deep); }
 .dialog li button { width: 100%; text-align: left; background: transparent; color: var(--foam); border: 0; padding: 10px 18px; font: 15px var(--ui); cursor: pointer; }
 .dialog li button:hover { background: var(--hull); }
-.dialog footer { padding: 14px 18px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.dialog footer { padding: 14px 18px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex: 0 0 auto; }
 #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--coral); color: #2a0c06; font-weight: 600; padding: 10px 16px; border-radius: 10px; z-index: 20; max-width: 90vw; }
 #toast.ok { background: var(--lagoon); color: #052a24; }
 #toast:empty { display: none; }
@@ -259,3 +261,11 @@ td.flag small { display: block; font-weight: 400; color: var(--mist); }
 .ss-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
 .ss-chip button { background: transparent; border: 0; color: var(--mist); cursor: pointer; padding: 0 2px; font-size: 13px; line-height: 1; }
 .ss-chip button:hover { color: var(--coral); }
+
+.ss-qlist { max-height: 240px; overflow-y: auto; border-top: 1px solid var(--line); margin-top: 8px; }
+.ss-qrow { display: flex; align-items: center; gap: 10px; padding: 7px 6px; border-bottom: 1px solid rgba(255,255,255,.04); font-size: 13px; }
+.ss-qrow:hover { background: rgba(255,255,255,.03); }
+.ss-qrow .ss-qname { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--foam); }
+.ss-qrow .ss-qdir { flex: 0 0 auto; font-size: 11px; color: var(--mist); max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss-qrow button { flex: 0 0 auto; background: transparent; border: 0; color: var(--mist); cursor: pointer; padding: 2px 6px; border-radius: 6px; font-size: 13px; line-height: 1; }
+.ss-qrow button:hover { color: var(--coral); background: rgba(255,255,255,.06); }
