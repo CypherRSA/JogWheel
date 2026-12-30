@@ -309,10 +309,17 @@ async function pageHome() {
     updateChecked = true;
     api("update/check").then((i) => { state.update = i; if (i.newer && location.hash === "#/home") render(); }).catch(() => {});
   }
-  const h = new Date().getHours();
-  const greet = h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+  const now = new Date(), h = now.getHours(), mo = now.getMonth() + 1, dy = now.getDate();
+  const festive = (mo === 12 && (dy === 24 || dy === 25))
+    ? { g: "Happy holidays", sub: "Keeping the decks warm this festive season." }
+    : (mo === 12 && dy === 31)
+      ? { g: "Happy New Year's Eve", sub: `One last set for ${now.getFullYear()}.` }
+      : (mo === 1 && dy === 1)
+        ? { g: "Happy New Year", sub: `First set of ${now.getFullYear()} — let's make it count.` }
+        : null;
+  const greet = festive ? festive.g : (h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening");
   const p = state.profile, where = [p.city, p.country].filter(Boolean).join(", ");
-  return `<header><h1>${greet}${p.dj_name ? ", " + esc(p.dj_name) : ""}</h1>${where ? `<p class="muted" style="margin-top:8px">${esc(where)}</p>` : ""}</header>
+  return `<header><h1>${greet}${p.dj_name ? ", " + esc(p.dj_name) : ""}</h1>${festive ? `<p class="muted" style="margin-top:6px">${esc(festive.sub)}</p>` : ""}${where ? `<p class="muted" style="margin-top:${festive ? 4 : 8}px">${esc(where)}</p>` : ""}</header>
     <section class="hero"><div><h2 class="jw-title-ico">${ico("setsorter", 22)}<span>SetSorter</span></h2>
       <p class="muted">Pick a folder of tracks. SetSorter orders them so keys, tempos and energy flow, sets aside anything that clashes, and exports the set to your USB.</p>
       <a class="btn" href="#/setsorter">Build a set</a></div>${wheel()}</section>
