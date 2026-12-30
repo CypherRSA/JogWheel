@@ -49,17 +49,26 @@ def key_cost(a, b):
         return 3.0, "key?"
     na, la = int(a[:-1]), a[-1]
     nb, lb = int(b[:-1]), b[-1]
-    d = min((na - nb) % 12, (nb - na) % 12)
+    delta = (nb - na) % 12
+    d = min(delta, 12 - delta)
     if la == lb:
         if d == 0:
             return 0.0, "same key"
         if d == 1:
             return 0.5, "smooth +/-1"
-        if d == 2:
-            return 2.0, "energy lift +/-2"
+        if delta == 2:
+            return 2.0, "energy boost (+2)"
+        if delta == 10:
+            return 2.0, "energy drop (-2)"
+        if delta == 7:
+            return 4.0 + d, "jaw's mix (+7)"
         return 4.0 + d, "CLASH"
     if d == 0:
-        return 0.7, "relative major/minor"
+        return 0.7, "scale change (rel maj/min)"
+    if (la == "A" and delta == 11) or (la == "B" and delta == 1):
+        return 3.0, "diagonal mix"
     if d == 1:
         return 3.0, "diagonal (risky)"
+    if (la == "A" and delta == 3) or (la == "B" and delta == 9):
+        return 6.0 + d, "mood shifter"
     return 6.0 + d, "CLASH"
