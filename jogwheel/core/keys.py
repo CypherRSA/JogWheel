@@ -43,6 +43,38 @@ def camelot_to_name(camelot):
     return ""
 
 
+
+def _cam_shift(n, delta):
+    return ((n - 1 + delta) % 12) + 1
+
+
+def harmonic_targets(key):
+    """Return Mixed In Key-style harmonic mixing targets for a Camelot key (1A..12B)."""
+    if not isinstance(key, str) or len(key) < 2 or key[-1] not in ("A", "B"):
+        return None
+    try:
+        n = int(key[:-1])
+    except ValueError:
+        return None
+    if not 1 <= n <= 12:
+        return None
+    letter = key[-1]
+    other = "B" if letter == "A" else "A"
+    diag_delta = -1 if letter == "A" else 1
+    mood_delta = 3 if letter == "A" else -3
+    return {
+        "starting": f"{n}{letter}",
+        "perfect": f"{n}{letter}",
+        "minus1": f"{_cam_shift(n, -1)}{letter}",
+        "plus1": f"{_cam_shift(n, 1)}{letter}",
+        "energy_boost": f"{_cam_shift(n, 2)}{letter}",
+        "scale_change": f"{n}{other}",
+        "diagonal": f"{_cam_shift(n, diag_delta)}{other}",
+        "jaws_mix": f"{_cam_shift(n, 7)}{letter}",
+        "mood_shifter": f"{_cam_shift(n, mood_delta)}{other}",
+    }
+
+
 def key_cost(a, b):
     """(cost, label) for moving from Camelot key a to b. Lower is smoother."""
     if not a or not b:

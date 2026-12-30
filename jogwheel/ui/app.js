@@ -433,6 +433,96 @@ async function pageSetsorter() {
 }
 
 const ARCS = [["up", "Low to high"], ["down", "High to low"], ["mountain", "Peak in the middle"]];
+
+const HARM_GROUPS = [
+  ["Close", [["perfect", "Perfect Mix"], ["minus1", "-1 Mix"], ["plus1", "+1 Mix"]]],
+  ["Direction", [["energy_boost", "Energy Boost"], ["scale_change", "Scale Change"], ["diagonal", "Diagonal Mix"]]],
+  ["Special", [["jaws_mix", "Jaw's Mix"], ["mood_shifter", "Mood Shifter"]]]
+];
+const HARM_LABELS = {
+  perfect: "Perfect Mix", minus1: "-1 Mix", plus1: "+1 Mix",
+  energy_boost: "Energy Boost", scale_change: "Scale Change",
+  diagonal: "Diagonal Mix", jaws_mix: "Jaw's Mix", mood_shifter: "Mood Shifter"
+};
+function _camShift(n, d) { return ((n - 1 + d + 12) % 12) + 1; }
+function _harmTargets(key) {
+  if (typeof key !== "string" || key.length < 2) return null;
+  const letter = key.slice(-1);
+  if (letter !== "A" && letter !== "B") return null;
+  const n = Number(key.slice(0, -1));
+  if (!Number.isInteger(n) || n < 1 || n > 12) return null;
+  const other = letter === "A" ? "B" : "A";
+  const diag = letter === "A" ? -1 : 1;
+  const mood = letter === "A" ? 3 : -3;
+  return {
+    perfect: `${n}${letter}`,
+    minus1: `${_camShift(n, -1)}${letter}`,
+    plus1: `${_camShift(n, 1)}${letter}`,
+    energy_boost: `${_camShift(n, 2)}${letter}`,
+    scale_change: `${n}${other}`,
+    diagonal: `${_camShift(n, diag)}${other}`,
+    jaws_mix: `${_camShift(n, 7)}${letter}`,
+    mood_shifter: `${_camShift(n, mood)}${other}`
+  };
+}
+function _ssHarmState() {
+  const rows = (ss.view && ss.view.rows) || [];
+  const ref = ss.harmRefPath ? rows.find((x) => x.path === ss.harmRefPath) : null;
+  const targets = ref ? _harmTargets(ref.key) : null;
+  const type = ss.harmType && HARM_LABELS[ss.harmType] ? ss.harmType : "";
+  const targetKey = targets && type ? targets[type] : "";
+  const kc = ref && ref.key_src === "detected" && ref.key_conf != null ? ref.key_conf : null;
+  const unsure = kc !== null && kc < 0.55;
+  const matchCount = targetKey ? rows.filter((x) => x.key === targetKey).length : 0;
+  return { ref, targets, type, targetKey, unsure, matchCount };
+}
+function ssHarmPanelHtml() {
+  const st = _ssHarmState();
+  const css = `<style>
+    .ss-harm{background:#0D2230;border:1px solid #1D4155;border-radius:12px;padding:12px 14px;margin:12px 0}
+    .ss-harm-top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+    .ss-harm-ref{font-size:13px;color:#D8E4EC}
+    .ss-harm-active{font-size:12.5px;color:var(--amber);font-weight:600}
+    .ss-harm-warn{font-size:12px;color:#F0A500;margin-top:6px}
+    .ss-harm-groups{display:flex;gap:12px;flex-wrap:wrap;margin-top:10px;align-items:center}
+    .ss-harm-grp{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+    .ss-harm-glbl{font-size:11px;color:#7C98AA;text-transform:uppercase;letter-spacing:.04em;margin-right:2px}
+    .ss-harm-btn{border:1px solid #264B61;background:#081620;color:#B8C9D4;border-radius:8px;padding:4px 9px;font-size:12px;cursor:pointer}
+    .ss-harm-btn:hover{border-color:#3D6F8C;color:#F3F7FA}
+    .ss-harm-btn.on{background:rgba(240,165,0,.16);border-color:var(--amber);color:var(--amber);font-weight:600}
+    tr.ss-hm-ref td:first-child{box-shadow:inset 3px 0 0 #5CC8FF}
+    tr.ss-hm-match td:first-child{box-shadow:inset 3px 0 0 var(--amber)}
+    tr.ss-hm-match{background:rgba(240,165,0,.09)}
+    tr.ss-hm-dim{opacity:.42}
+    td.ss-key-cell{cursor:pointer}
+    td.ss-key-cell:hover{color:var(--amber)}
+  </style>`;
+  if (!st.ref) {
+    return `${css}<div class="ss-harm"><div class="ss-harm-top"><span class="ss-harm-ref muted">Tap any track key below to explore harmonic next-track options.</span></div></div>`;
+  }
+  if (!st.targets) {
+    return `${css}<div class="ss-harm"><div class="ss-harm-top"><span class="ss-harm-ref">Reference: <b>${esc(st.ref.name)}</b> (key unavailable)</span><button class="btn ghost small" data-act="ss-harm-clear">Clear</button></div><div class="ss-harm-warn">A reliable Camelot key is not available for this track.</div></div>`;
+  }
+  const activeHtml = st.targetKey
+    ? `<span class="ss-harm-active">${esc(HARM_LABELS[st.type])} &middot; Target: ${esc(st.targetKey)}${st.matchCount ? ` (${st.matchCount} match${st.matchCount === 1 ? "" : "es"})` : " (no matches in this set)"}</span>`
+    : `<span class="muted" style="font-size:12.5px">Choose a transition direction:</span>`;
+  const warnHtml = st.unsure
+    ? `<div class="ss-harm-warn">Low-confidence key (${Math.round(st.ref.key_conf * 100)}%). Treat these suggestions as a rough hint and check by ear.</div>`
+    : "";
+  const groupsHtml = HARM_GROUPS.map(([glabel, items]) =>
+    `<div class="ss-harm-grp"><span class="ss-harm-glbl">${glabel}</span>${items.map(([k, lbl]) =>
+      `<button type="button" class="ss-harm-btn${st.type === k ? " on" : ""}" data-act="ss-harm-type" data-type="${k}">${lbl} <span style="opacity:.7">${st.targets[k]}</span></button>`
+    ).join("")}</div>`
+  ).join("");
+  return `${css}<div class="ss-harm">
+    <div class="ss-harm-top">
+      <div class="ss-harm-ref">Reference: <b>${esc(st.ref.name)}</b> (${esc(st.ref.key)}) &mdash; ${activeHtml}</div>
+      <button class="btn ghost small" data-act="ss-harm-clear">Clear</button>
+    </div>
+    ${warnHtml}
+    <div class="ss-harm-groups">${groupsHtml}</div>
+  </div>`;
+}
 function rowHtml(r) {
   const est = (src, v, what) => (src === "detected" ? `<span class="est" title="${what} estimated from the audio (~70–80% accuracy), so it may be off">${v}</span>` : src === "saved" ? `<span class="est" style="border-bottom-color:var(--amber)" title="${what} estimated from audio and written to file">${v}</span>` : v);
   const KEY_UNSURE = 0.55, KEY_SAVE_MIN = 0.7;  // same limits as the server and the ordering
@@ -445,9 +535,11 @@ function rowHtml(r) {
       : est(r.key_src, esc(r.key), "Key");
   const canSaveKey = r.key_src === "detected" && (kc === null || kc >= KEY_SAVE_MIN);
   const bpm = r.bpm ? est(r.bpm_src, Math.round(r.bpm), "BPM") : "?";
-  return `<tr draggable="true" data-pos="${r.pos}" data-play-key="${esc(r.path)}" class="${player.key === r.path ? "jw-row-playing" : ""}"><td class="pos num">${r.pos}</td>
+  const _hs = _ssHarmState();
+  const _hmCls = _hs.ref && _hs.ref.path === r.path ? " ss-hm-ref" : _hs.targetKey ? (r.key === _hs.targetKey ? " ss-hm-match" : " ss-hm-dim") : "";
+  return `<tr draggable="true" data-pos="${r.pos}" data-play-key="${esc(r.path)}" class="${player.key === r.path ? "jw-row-playing" : ""}${_hmCls}"><td class="pos num">${r.pos}</td>
     <td class="title"><b>${esc(r.name)}</b>${r.artist ? `<small>${esc(r.artist)}</small>` : ""}</td>
-    <td class="num">${key}</td><td class="num">${bpm}</td>
+    <td class="num ss-key-cell" data-act="ss-harm-ref" data-path="${esc(r.path)}" title="Use as harmonic reference">${key}</td><td class="num">${bpm}</td>
     <td class="num"><span class="ebar"><i style="width:${Math.round(r.energy * 100)}%"></i></span>${Math.round(1 + 9 * r.energy)}</td>
     <td class="${r.bad ? "flag" : "muted"}">${esc(r.note)}${r.bad && r.reasons.length ? `<small>${esc(r.reasons.join("; "))}</small>` : ""}</td>
     <td class="acts"><button data-act="preview" data-path="${esc(r.path)}" data-title="${esc(r.name)}">${player.path === r.path ? "Stop" : "Play"}</button><button data-act="pin" data-pos="${r.pos}" style="${r.pinned ? "color:var(--amber);border-color:var(--amber)" : ""}">${r.pinned ? "Pinned" : "Pin"}</button>${(canSaveKey || r.bpm_src === "detected") ? (tagConfirmPos === r.pos ? `<button data-act="wtags-confirm" data-pos="${r.pos}" style="color:var(--amber);border-color:var(--amber)">Write to file?</button><button data-act="wtags-cancel">Cancel</button>` : `<button data-act="wtags-ask" data-pos="${r.pos}">Save tags</button>`) : (r.key_src === "saved" || r.bpm_src === "saved") ? `<button data-act="utags" data-pos="${r.pos}" style="color:var(--mist)">Undo tags</button>` : ""}<button data-act="up" data-pos="${r.pos}">▲</button><button data-act="down" data-pos="${r.pos}">▼</button><button data-act="remove" data-pos="${r.pos}">✕</button></td></tr>`;
@@ -463,6 +555,7 @@ function resultHtml() {
     <div class="notes">${v.notes.map((n) => `<p>${esc(n)}</p>`).join("")}
       <p>${v.flagged ? `<b style="color:var(--coral)">${v.flagged} transition${v.flagged === 1 ? "" : "s"} to check by ear.</b>` : "No flagged transitions."}
       Drag rows or use the arrows to change the order. Dotted underline means estimated from audio.</p></div>
+    ${ssHarmPanelHtml()}
     <div class="tablewrap"><table><thead><tr><th></th><th>Track</th><th>Key</th><th>BPM</th><th>Energy</th><th>Transition from previous</th><th></th></tr></thead>
       <tbody>${v.rows.map(rowHtml).join("")}</tbody></table></div>
     ${v.aside.length ? `<section class="aside" style="margin-top:22px"><h3>Set aside (${v.aside.length})</h3><p class="fine">These didn't mix cleanly, so they were left out rather than forced in.</p>
@@ -1152,6 +1245,9 @@ const actions = {
   "scroll-top"() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   },
+  "ss-harm-ref"(el) { ss.harmRefPath = el.dataset.path; render(); },
+  "ss-harm-type"(el) { ss.harmType = ss.harmType === el.dataset.type ? "" : el.dataset.type; render(); },
+  "ss-harm-clear"() { ss.harmRefPath = ""; ss.harmType = ""; render(); },
   "nav-back"() {
     if ($("#modal") && $("#modal").innerHTML.trim()) {
       const btn = $("#modal").querySelector("[data-close]");
