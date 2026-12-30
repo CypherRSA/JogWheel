@@ -1,4 +1,4 @@
-VERSION = "0.3.11-beta.3"
+VERSION = "0.3.11-beta.4"
 
 # Set this to "your-github-username/your-repo-name" once the repo exists.
 # The updater reads GitHub Releases from here.
