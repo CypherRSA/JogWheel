@@ -320,6 +320,25 @@ async function pageHome() {
   const greet = festive ? festive.g : (h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening");
   const p = state.profile, where = [p.city, p.country].filter(Boolean).join(", ");
   return `<header><h1>${greet}${p.dj_name ? ", " + esc(p.dj_name) : ""}</h1>${festive ? `<p class="muted" style="margin-top:6px">${esc(festive.sub)}</p>` : ""}${where ? `<p class="muted" style="margin-top:${festive ? 4 : 8}px">${esc(where)}</p>` : ""}</header>
+    ${(() => {
+      try {
+        if (!state.donate_url) return "";
+        if (localStorage.getItem("jw_donate_hide") === "1") return "";
+        const snooze = Number(localStorage.getItem("jw_donate_later") || 0);
+        if (snooze && Date.now() < snooze) return "";
+        const opens = Number(localStorage.getItem("jw_opens") || 0) + 1;
+        localStorage.setItem("jw_opens", String(opens));
+        if (opens < 10) return "";
+        return `<div class="jw-card" style="margin:14px 0 0;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+          <div style="min-width:200px;flex:1"><b style="font-size:14px">Enjoying JogWheel?</b><div class="fine" style="margin-top:2px">JogWheel is free for working DJs. A coffee helps keep updates and bug fixes coming.</div></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <a class="btn small" href="${esc(state.donate_url)}" target="_blank" rel="noopener noreferrer">Buy me a coffee</a>
+            <button class="btn ghost small" data-act="donate-later">Later</button>
+            <button class="btn ghost small" data-act="donate-hide">Hide</button>
+          </div>
+        </div>`;
+      } catch (e) { return ""; }
+    })()}
     <section class="hero"><div><h2 class="jw-title-ico">${ico("setsorter", 22)}<span>SetSorter</span></h2>
       <p class="muted">Pick a folder of tracks. SetSorter orders them so keys, tempos and energy flow, sets aside anything that clashes, and exports the set to your USB.</p>
       <a class="btn" href="#/setsorter">Build a set</a></div>${wheel()}</section>

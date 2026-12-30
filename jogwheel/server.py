@@ -245,7 +245,7 @@ def _list_dir(path):
 def _state():
     return {"profile": config.load(), "version": version.VERSION, "os": platforms.OS,
             "formats": exporters.public_formats(), "today": date.today().isoformat(),
-            "config_dir": str(platforms.config_dir())}
+            "config_dir": str(platforms.config_dir()), "donate_url": version.DONATE_URL}
 
 
 _HTTPD = None
