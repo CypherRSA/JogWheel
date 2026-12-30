@@ -115,6 +115,7 @@ td.pos { color: var(--mist); width: 44px; }
 .title b { font-weight: 700; }
 .title small { display: block; color: var(--mist); }
 .est { border-bottom: 1px dotted var(--mist); cursor: help; }
+.est.unsure { border-bottom-color: var(--amber); color: var(--amber); }
 .ebar { display: inline-block; width: 74px; height: 8px; background: var(--deep); border-radius: 99px; vertical-align: middle; margin-right: 8px; overflow: hidden; }
 .ebar i { display: block; height: 100%; background: var(--lagoon); }
 td.flag { color: var(--coral); font-weight: 600; }

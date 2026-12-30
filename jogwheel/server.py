@@ -20,6 +20,9 @@ TOKEN = secrets.token_urlsafe(16)
 LOCK = threading.RLock()
 
 
+SAVE_KEY_MIN_CONF = 0.7  # estimated keys below this confidence are never written into music files
+
+
 class Session:
     """The set currently being worked on (one DJ, one window)."""
 
@@ -37,7 +40,8 @@ class Session:
                 note, bad, reasons = ", ".join(info["notes"]) or "-", info["bad"], info["reasons"]
                 flagged += bad
             rows.append({"pos": i, "path": t["path"], "name": t["name"], "artist": t["artist"],
-                         "key": t["key"], "key_src": t["key_src"], "bpm": t["bpm"],
+                         "key": t["key"], "key_src": t["key_src"], "key_conf": t.get("key_conf"),
+                         "key_alts": t.get("key_alts"), "bpm": t["bpm"],
                          "bpm_src": t["bpm_src"], "energy": round(t.get("energy", 0.5), 3),
                          "note": note, "bad": bad, "reasons": reasons,
                          "pinned": t["path"] in self.pinned})
@@ -172,9 +176,13 @@ def _edit(body):
             t = S.seq[pos(a[0])]
             if t["key_src"] != "detected" and t["bpm_src"] != "detected":
                 raise ValueError("This track already has saved tags.")
-            analysis.write_tags(t["path"], key=t["key"] if t["key_src"] == "detected" else None,
+            conf = t.get("key_conf")
+            save_key = t["key_src"] == "detected" and (conf is None or conf >= SAVE_KEY_MIN_CONF)
+            if not save_key and t["bpm_src"] != "detected":
+                raise ValueError("The key is too uncertain to write into your file. Confirm it by ear first.")
+            analysis.write_tags(t["path"], key=t["key"] if save_key else None,
                                 bpm=t["bpm"] if t["bpm_src"] == "detected" else None)
-            if t["key_src"] == "detected" and t["key"]:
+            if save_key and t["key"]:
                 t["key_src"] = "saved"
             if t["bpm_src"] == "detected" and t["bpm"]:
                 t["bpm_src"] = "saved"

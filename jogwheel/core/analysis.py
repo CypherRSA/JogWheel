@@ -4,6 +4,7 @@ numpy/librosa are imported lazily so the rest of the app (and the tests)
 work without them.
 """
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -11,6 +12,8 @@ from .. import platforms
 from .keys import CAMELOT_MAJOR, CAMELOT_MINOR, parse_key
 
 AUDIO_EXT = {".mp3", ".flac", ".wav", ".m4a", ".aac", ".ogg", ".opus", ".aiff", ".aif"}
+KEY_VERSION = 2       # bump when the key detector changes; cached estimates from older versions are refreshed
+FALLBACK_KEY_CONF = 0.5  # confidence given to keys from the old detector, which never measured it
 KS_MAJOR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88]
 KS_MINOR = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17]
 
@@ -131,10 +134,9 @@ def _load_via_ffmpeg(path, offset, duration, sr):
     return y, sr
 
 
-def analyse_audio(path, need_key, need_bpm):
-    """~90 s from the middle of the track: energy features, plus key/BPM if needed."""
+def load_segment(path):
+    """~90 s from the middle of the track, mono, 22.05 kHz. -> (samples, sample rate, full duration)."""
     import librosa
-    import numpy as np
 
     sr = 22050
     try:
@@ -146,7 +148,51 @@ def analyse_audio(path, need_key, need_bpm):
         y, sr = librosa.load(str(path), sr=sr, mono=True, offset=offset, duration=90)
     except Exception:
         y, sr = _load_via_ffmpeg(path, offset, 90, sr)
+    return y, sr, dur
 
+
+def classic_key(y, sr):
+    """The original estimate (a plain averaged chromagram against classical templates).
+    Kept as a fallback and as the baseline that tools/keycheck.py compares against."""
+    import librosa
+    import numpy as np
+
+    c = librosa.feature.chroma_stft(y=y, sr=sr, n_fft=4096, hop_length=2048).mean(axis=1)
+    best = (-2.0, 0, False)
+    for pc in range(12):
+        rolled = np.roll(c, -pc)
+        for minor, prof in ((False, KS_MAJOR), (True, KS_MINOR)):
+            r = float(np.corrcoef(rolled, prof)[0, 1])
+            if r > best[0]:
+                best = (r, pc, minor)
+    _, pc, minor = best
+    return f"{(CAMELOT_MINOR if minor else CAMELOT_MAJOR)[pc]}{'A' if minor else 'B'}"
+
+
+def estimate_key(y, sr):
+    """Best key estimate available: the dance-music detector, or the old one if that fails.
+    -> dict with key, key_conf (0..1), key_alts, key_v, key_engine"""
+    r = None
+    if os.environ.get("JOGWHEEL_KEY_ENGINE", "").strip().lower() != "classic":  # off-switch if ever needed
+        try:
+            from . import keydetect
+
+            r = keydetect.detect_key(y, sr)
+        except Exception:
+            r = None
+    if r:
+        return {"key": r["key"], "key_conf": r["conf"], "key_alts": [list(a) for a in r["alts"]],
+                "key_tuning": r["tuning"], "key_v": KEY_VERSION, "key_engine": "v2"}
+    return {"key": classic_key(y, sr), "key_conf": FALLBACK_KEY_CONF, "key_v": KEY_VERSION,
+            "key_engine": "classic"}
+
+
+def analyse_audio(path, need_key, need_bpm):
+    """~90 s from the middle of the track: energy features, plus key/BPM if needed."""
+    import librosa
+    import numpy as np
+
+    y, sr, dur = load_segment(path)
     out = {
         "rms": float(np.mean(librosa.feature.rms(y=y))),
         "centroid": float(np.mean(librosa.feature.spectral_centroid(y=y, sr=sr))),
@@ -157,16 +203,7 @@ def analyse_audio(path, need_key, need_bpm):
     if need_bpm:
         out["bpm"] = estimate_bpm(y, sr)
     if need_key:
-        c = librosa.feature.chroma_stft(y=y, sr=sr, n_fft=4096, hop_length=2048).mean(axis=1)
-        best = (-2.0, 0, False)
-        for pc in range(12):
-            rolled = np.roll(c, -pc)
-            for minor, prof in ((False, KS_MAJOR), (True, KS_MINOR)):
-                r = float(np.corrcoef(rolled, prof)[0, 1])
-                if r > best[0]:
-                    best = (r, pc, minor)
-        _, pc, minor = best
-        out["key"] = f"{(CAMELOT_MINOR if minor else CAMELOT_MAJOR)[pc]}{'A' if minor else 'B'}"
+        out.update(estimate_key(y, sr))
     return out
 
 
@@ -197,6 +234,11 @@ def _cache_key(path):
     return f"v2|{path.resolve()}|{st.st_size}|{int(st.st_mtime)}"
 
 
+def _key_is_stale(entry, tags):
+    """A key we estimated ourselves with an older detector, and no tag overrides it."""
+    return (not tags["key"]) and bool(entry.get("key")) and entry.get("key_v", 1) < KEY_VERSION
+
+
 def needs_audio(path, cache, tags=None):
     """True when this track has to be analysed from its audio (slow); False when tags
     and/or the cache already give us everything."""
@@ -204,7 +246,7 @@ def needs_audio(path, cache, tags=None):
     tags = tags if tags is not None else read_tags(path)
     entry = cache.get(_cache_key(path), {})
     return (not (tags["key"] or entry.get("key")) or not (tags["bpm"] or entry.get("bpm"))
-            or "rms" not in entry)
+            or "rms" not in entry or _key_is_stale(entry, tags))
 
 
 def build_track(path, cache, tags=None):
@@ -221,7 +263,7 @@ def build_track(path, cache, tags=None):
     if not bpm and entry.get("bpm"):
         bpm, bpm_src = entry["bpm"], "detected"
 
-    need_key, need_bpm = key is None, bpm is None
+    need_key, need_bpm = key is None or _key_is_stale(entry, tags), bpm is None
     if need_key or need_bpm or "rms" not in entry:
         res = analyse_audio(path, need_key, need_bpm)
         entry.update(res)
@@ -231,12 +273,20 @@ def build_track(path, cache, tags=None):
             bpm, bpm_src = res["bpm"], "detected"
         cache[ck] = entry
 
+    if key_src == "tag":
+        key_conf = 1.0
+    elif key_src == "detected":
+        key_conf = entry.get("key_conf", FALLBACK_KEY_CONF)
+    else:
+        key_conf = None
+
     return {
         "path": str(path),
         "name": tags["title"] or path.stem,
         "artist": tags["artist"] or "",
         "duration": tags["duration"] or entry.get("duration") or 0,
-        "key": key, "key_src": key_src,
+        "key": key, "key_src": key_src, "key_conf": key_conf,
+        "key_alts": entry.get("key_alts") if key_src == "detected" else None,
         "bpm": bpm, "bpm_src": bpm_src,
         "rms": entry["rms"], "centroid": entry["centroid"], "onset": entry["onset"],
     }

@@ -66,20 +66,36 @@ def bpm_cost(a, b, s):
     return (pct * 0.8 if pct <= ms else ms * 0.8 + (pct - ms) * 3.0), pct
 
 
+KEY_UNSURE_BELOW = 0.55  # below this, a key reading is treated as a hint, not a fact
+
+
+def _key_conf(track):
+    """How far to trust a track's key (0..1). Keys from file tags, and tracks that carry no
+    confidence at all, count as fully trusted."""
+    c = track.get("key_conf")
+    return 1.0 if c is None else max(0.0, min(1.0, float(c)))
+
+
 def transition_info(a, b, s):
     raw_kc, klabel = key_cost(a["key"], b["key"])
-    bad_key = s.key_weight > 0 and raw_kc >= 3.0 and klabel != "key?"
+    conf = min(_key_conf(a), _key_conf(b))
+    unsure = conf < KEY_UNSURE_BELOW
+    # a shaky key counts for less in the ordering, and can never flag or evict a track by itself
+    key_w = s.key_weight * (0.5 + 0.5 * conf)
+    bad_key = s.key_weight > 0 and raw_kc >= 3.0 and klabel != "key?" and not unsure
     bc, pct = bpm_cost(a["bpm"], b["bpm"], s)
     bad_bpm = pct > s.max_shift
     notes, reasons = [], []
     if s.key_weight > 0:
         notes.append(klabel)
+        if unsure and raw_kc >= 3.0 and klabel != "key?":
+            notes.append("key unsure, check by ear")
     if bad_key:
         reasons.append(f"key {klabel.lower()} ({a['key']} to {b['key']})")
     if bad_bpm:
         notes.append(f"BPM shift {pct:.0f}%")
         reasons.append(f"needs a {pct:.0f}% tempo change (limit {s.max_shift:.0f}%)")
-    return {"cost": raw_kc * s.key_weight + bc, "notes": notes,
+    return {"cost": raw_kc * key_w + bc, "notes": notes,
             "bad": bad_key or bad_bpm, "reasons": reasons}
 
 

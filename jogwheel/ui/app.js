@@ -435,14 +435,22 @@ async function pageSetsorter() {
 const ARCS = [["up", "Low to high"], ["down", "High to low"], ["mountain", "Peak in the middle"]];
 function rowHtml(r) {
   const est = (src, v, what) => (src === "detected" ? `<span class="est" title="${what} estimated from the audio (~70–80% accuracy), so it may be off">${v}</span>` : src === "saved" ? `<span class="est" style="border-bottom-color:var(--amber)" title="${what} estimated from audio and written to file">${v}</span>` : v);
-  const key = r.key ? est(r.key_src, esc(r.key), "Key") : "?";
+  const KEY_UNSURE = 0.55, KEY_SAVE_MIN = 0.7;  // same limits as the server and the ordering
+  const kc = r.key_src === "detected" && r.key_conf != null ? r.key_conf : null;
+  const alts = (r.key_alts || []).slice(1).map((a) => a[0]).join(", ");
+  const key = !r.key ? "?" : kc !== null && kc < KEY_UNSURE
+    ? `<span class="est unsure" title="Low-confidence key guess (${Math.round(kc * 100)}%). ${alts ? "Other candidates: " + esc(alts) + ". " : ""}Check it by ear before trusting the order here.">${esc(r.key)}?</span>`
+    : kc !== null
+      ? `<span class="est" title="Key estimated from the audio. Confidence ${Math.round(kc * 100)}%: how sure we are this key, or one that mixes with it, is right.">${esc(r.key)}</span>`
+      : est(r.key_src, esc(r.key), "Key");
+  const canSaveKey = r.key_src === "detected" && (kc === null || kc >= KEY_SAVE_MIN);
   const bpm = r.bpm ? est(r.bpm_src, Math.round(r.bpm), "BPM") : "?";
   return `<tr draggable="true" data-pos="${r.pos}" data-play-key="${esc(r.path)}" class="${player.key === r.path ? "jw-row-playing" : ""}"><td class="pos num">${r.pos}</td>
     <td class="title"><b>${esc(r.name)}</b>${r.artist ? `<small>${esc(r.artist)}</small>` : ""}</td>
     <td class="num">${key}</td><td class="num">${bpm}</td>
     <td class="num"><span class="ebar"><i style="width:${Math.round(r.energy * 100)}%"></i></span>${Math.round(1 + 9 * r.energy)}</td>
     <td class="${r.bad ? "flag" : "muted"}">${esc(r.note)}${r.bad && r.reasons.length ? `<small>${esc(r.reasons.join("; "))}</small>` : ""}</td>
-    <td class="acts"><button data-act="preview" data-path="${esc(r.path)}" data-title="${esc(r.name)}">${player.path === r.path ? "Stop" : "Play"}</button><button data-act="pin" data-pos="${r.pos}" style="${r.pinned ? "color:var(--amber);border-color:var(--amber)" : ""}">${r.pinned ? "Pinned" : "Pin"}</button>${(r.key_src === "detected" || r.bpm_src === "detected") ? (tagConfirmPos === r.pos ? `<button data-act="wtags-confirm" data-pos="${r.pos}" style="color:var(--amber);border-color:var(--amber)">Write to file?</button><button data-act="wtags-cancel">Cancel</button>` : `<button data-act="wtags-ask" data-pos="${r.pos}">Save tags</button>`) : (r.key_src === "saved" || r.bpm_src === "saved") ? `<button data-act="utags" data-pos="${r.pos}" style="color:var(--mist)">Undo tags</button>` : ""}<button data-act="up" data-pos="${r.pos}">▲</button><button data-act="down" data-pos="${r.pos}">▼</button><button data-act="remove" data-pos="${r.pos}">✕</button></td></tr>`;
+    <td class="acts"><button data-act="preview" data-path="${esc(r.path)}" data-title="${esc(r.name)}">${player.path === r.path ? "Stop" : "Play"}</button><button data-act="pin" data-pos="${r.pos}" style="${r.pinned ? "color:var(--amber);border-color:var(--amber)" : ""}">${r.pinned ? "Pinned" : "Pin"}</button>${(canSaveKey || r.bpm_src === "detected") ? (tagConfirmPos === r.pos ? `<button data-act="wtags-confirm" data-pos="${r.pos}" style="color:var(--amber);border-color:var(--amber)">Write to file?</button><button data-act="wtags-cancel">Cancel</button>` : `<button data-act="wtags-ask" data-pos="${r.pos}">Save tags</button>`) : (r.key_src === "saved" || r.bpm_src === "saved") ? `<button data-act="utags" data-pos="${r.pos}" style="color:var(--mist)">Undo tags</button>` : ""}<button data-act="up" data-pos="${r.pos}">▲</button><button data-act="down" data-pos="${r.pos}">▼</button><button data-act="remove" data-pos="${r.pos}">✕</button></td></tr>`;
 }
 function resultHtml() {
   const v = ss.view;
