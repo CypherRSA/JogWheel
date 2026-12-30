@@ -52,6 +52,11 @@ JogWheel opens in your browser at `http://127.0.0.1:8765`. It only listens on yo
 - rekordbox cannot read XML directly from a USB for CDJs. Import the XML into rekordbox first, then export to USB from there.
 - **Found a bug or have an idea?** Use the built-in form under **Settings -> Feedback & bug reports** inside JogWheel (no GitHub account needed), or open an issue on [GitHub Issues](https://github.com/CypherRSA/JogWheel/issues).
 
+
+## Support JogWheel
+
+JogWheel is free for working DJs. If it saves you time in the booth, you can support updates and bug fixes on [Ko-fi](https://ko-fi.com/CypherRSA).
+
 ## Developing
 
 ```bash
