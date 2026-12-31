@@ -432,17 +432,24 @@ def launch_pending_installer():
     data = _read_json(state_file)
     if not data:
         return False
-    state_file.unlink(missing_ok=True)
     exe = Path(str(data.get("path") or ""))
     if not exe.is_file():
+        state_file.unlink(missing_ok=True)
         return False
+    log_path = _state("update_install.log")
+    params = f'/SILENT /SUPPRESSMSGBOXES /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS /LOG="{log_path}"'
     try:
-        flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-        subprocess.Popen(
-            [str(exe), "/SILENT", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"],
-            close_fds=True,
-            creationflags=flags if os.name == "nt" else 0,
-        )
+        if os.name == "nt":
+            import ctypes
+            rc = ctypes.windll.shell32.ShellExecuteW(None, "open", str(exe), params, str(exe.parent), 1)
+            if rc <= 32:
+                return False
+        else:
+            subprocess.Popen(
+                [str(exe), "/SILENT", "/SUPPRESSMSGBOXES", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"],
+                close_fds=True,
+            )
+        state_file.unlink(missing_ok=True)
         return True
     except OSError:
         return False

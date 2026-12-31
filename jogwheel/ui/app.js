@@ -1590,7 +1590,9 @@ const actions = {
   },
   async "change-update-channel"(el) {
     try {
+      const prev = (state.profile.update_channel || "stable") === "beta" ? "beta" : "stable";
       const ch = el.value === "beta" ? "beta" : "stable";
+      if (ch === prev) return;
       state.profile = await api("profile", { update_channel: ch });
       toast(ch === "beta" ? "Switched to Beta channel (early access)." : "Switched to Stable channel.", true);
     } catch (e) { toast(e.message); }
@@ -1638,7 +1640,8 @@ actions["toggle-rail"] = () => {
 
 document.addEventListener("click", (ev) => {
   const el = ev.target.closest("[data-act]");
-  if (el && actions[el.dataset.act]) { ev.preventDefault(); actions[el.dataset.act](el); }
+  if (!el || el.tagName === "SELECT") return;
+  if (actions[el.dataset.act]) { ev.preventDefault(); actions[el.dataset.act](el); }
 });
 
 function bindValue(el) {
@@ -1669,7 +1672,12 @@ function bindValue(el) {
   if (el.hasAttribute("data-rerender")) refreshExport();
 }
 document.addEventListener("input", (ev) => { const el = ev.target.closest("[data-bind]"); if (el && !el.hasAttribute("data-rerender") && el.type !== "checkbox") bindValue(el); });
-document.addEventListener("change", (ev) => { const el = ev.target.closest("[data-bind]"); if (el && (el.hasAttribute("data-rerender") || el.type === "checkbox")) bindValue(el); });
+document.addEventListener("change", (ev) => {
+  const actEl = ev.target.closest("select[data-act]");
+  if (actEl && actions[actEl.dataset.act]) { actions[actEl.dataset.act](actEl); return; }
+  const el = ev.target.closest("[data-bind]");
+  if (el && (el.hasAttribute("data-rerender") || el.type === "checkbox")) bindValue(el);
+});
 
 document.addEventListener("submit", async (ev) => {
   const form = ev.target.closest("[data-form]");
