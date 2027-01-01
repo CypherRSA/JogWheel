@@ -295,7 +295,7 @@ td.flag small { display: block; font-weight: 400; color: var(--mist); }
 
   /* Turn wide desktop tables into clean stacked cards on phones */
   .tablewrap { overflow-x: visible !important; border: 0; background: transparent; padding: 0; }
-  .tablewrap table, .tablewrap tbody { display: block; width: 100%; }
+  .tablewrap table, .tablewrap tbody { display: block; width: 100%; min-width: 0 !important; }
   .tablewrap thead { display: none; }
   .tablewrap tr {
     display: flex;
