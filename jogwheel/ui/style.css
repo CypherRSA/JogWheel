@@ -273,8 +273,6 @@ td.flag small { display: block; font-weight: 400; color: var(--mist); }
 
 /* ---- mobile polish */
 @media (max-width: 720px) {
-  html, body { max-width: 100%; overflow-x: hidden; }
-  .shell { max-width: 100vw; overflow-x: hidden; }
   .rail {
     flex-wrap: nowrap !important;
     overflow-x: auto;
@@ -283,16 +281,12 @@ td.flag small { display: block; font-weight: 400; color: var(--mist); }
     padding: 8px 10px;
   }
   .rail .nav { flex: 0 0 auto; white-space: nowrap; }
+  .jw-steps, .ss-steps { grid-template-columns: 1fr !important; }
+  .jw-card { min-width: 0; max-width: 100%; box-sizing: border-box; }
   .dialog footer, .dialog .foot {
     flex-direction: column;
     align-items: stretch;
     gap: 8px;
-  }
-  .dialog footer .btns, .dialog .foot .btns {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    width: 100%;
   }
   .dialog footer button, .dialog .foot button { flex: 1 1 auto; }
   .tablewrap { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
