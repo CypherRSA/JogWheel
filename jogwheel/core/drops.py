@@ -360,7 +360,7 @@ def download_track(job, channel_id, video_id, dest_dir):
                 "progress_hooks": [_on_progress],
             }
             if idx > 0:
-                time.sleep(0.8)
+                time.sleep(2.0 * idx)
             cookie_file = platforms.config_dir() / "cookies.txt"
             if cookie_file.is_file():
                 ydl_opts["cookiefile"] = str(cookie_file)
@@ -376,7 +376,7 @@ def download_track(job, channel_id, video_id, dest_dir):
                 msg_e = str(e or "")
                 if "Premieres in" in msg_e:
                     raise ValueError("This upload hasn't premiered yet.")
-                if last_err is None or ("DRM" not in str(last_err) and "403" not in str(last_err)):
+                if last_err is None or not any(k in str(last_err) for k in ("DRM", "403", "Sign in to confirm", "not a bot")):
                     last_err = e
                 debug.log("drops", f"Download attempt ({clients}) failed for {video_id}", e)
         if last_err is not None or raw_file is None:
@@ -386,9 +386,9 @@ def download_track(job, channel_id, video_id, dest_dir):
             if "Premieres in" in msg:
                 raise ValueError("This upload hasn't premiered yet.")
             if "403" in msg:
-                raise ValueError("YouTube blocked this stream (403 Forbidden). It may be DRM- or region-restricted.")
+                raise ValueError("YouTube blocked this stream (403 Forbidden). It may be DRM-/region-restricted, rate-limited, or need a newer yt-dlp.")
             if "Sign in to confirm" in msg or "not a bot" in msg:
-                raise ValueError("YouTube asked to verify this network (often triggered by a VPN or shared IP). Disconnect any VPN or try again shortly.")
+                raise ValueError("YouTube asked to verify this network (common on VPNs, shared IPs, or rapid downloads). Wait a few minutes, disconnect any VPN, or update yt-dlp.")
             if "Requested format is not available" in msg:
                 raise ValueError("No downloadable audio format is available for this upload.")
             raise ValueError(msg[:180] or "Download failed.")
