@@ -273,21 +273,22 @@ td.flag small { display: block; font-weight: 400; color: var(--mist); }
 
 /* ---- mobile polish */
 @media (max-width: 720px) {
+  *, *::before, *::after { box-sizing: border-box; }
+  .shell, main, .page { width: 100%; max-width: 100%; min-width: 0; }
   .rail {
     flex-wrap: nowrap !important;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
     gap: 4px;
     padding: 8px 10px;
+    max-width: 100%;
   }
   .rail .nav { flex: 0 0 auto; white-space: nowrap; }
-  .jw-steps, .ss-steps { grid-template-columns: 1fr !important; }
-  .jw-card { min-width: 0; max-width: 100%; box-sizing: border-box; }
-  .dialog footer, .dialog .foot {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-  }
-  .dialog footer button, .dialog .foot button { flex: 1 1 auto; }
-  .tablewrap { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .jw-steps, .ss-steps, .jw-grid { grid-template-columns: 1fr !important; }
+  .jw-card, .notes, .ss-harm, .st-card { min-width: 0; max-width: 100%; overflow-wrap: break-word; }
+  .jw-bar, .seg, .links, .pathrow { flex-wrap: wrap !important; max-width: 100%; }
+  .dialog { width: calc(100vw - 24px) !important; max-width: calc(100vw - 24px) !important; }
+  .dialog footer, .dialog .foot { flex-direction: column; align-items: stretch; gap: 8px; }
+  .dialog footer button, .dialog .foot button { width: 100%; flex: 1 1 auto; }
+  .tablewrap { width: 100%; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 }
