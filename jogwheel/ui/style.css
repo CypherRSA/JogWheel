@@ -384,4 +384,13 @@ td.flag small { display: block; font-weight: 400; color: var(--mist); }
     line-height: 1;
     cursor: pointer;
   }
+  #toast {
+    bottom: 104px;
+    width: calc(100vw - 28px);
+    max-width: calc(100vw - 28px);
+    font-size: 13px;
+    line-height: 1.35;
+    text-align: center;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, .45);
+  }
 }
