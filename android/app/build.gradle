@@ -20,11 +20,10 @@ android {
         }
 
         python {
-            version "3.11"
+            version "3.10"
             pip {
                 install "yt-dlp"
                 install "mutagen"
-                install "numpy"
             }
         }
     }
