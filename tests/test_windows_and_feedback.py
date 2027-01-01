@@ -143,13 +143,22 @@ class WindowsPackagingAndUpdaterTests(unittest.TestCase):
                 self.assertTrue(staged.is_file())
                 self.assertEqual(staged.read_bytes(), fake_exe)
 
-                with mock.patch.object(subprocess, "Popen") as popen_mock:
-                    launched = updater.launch_pending_installer()
-                    self.assertTrue(launched)
-                    popen_mock.assert_called_once()
-                    cmd = popen_mock.call_args[0][0]
-                    self.assertEqual(cmd[0], str(staged))
-                    self.assertEqual(cmd[1], "/SILENT")
+                if os.name == "nt":
+                    import ctypes
+                    with mock.patch.object(ctypes.windll.shell32, "ShellExecuteW", return_value=42) as se_mock:
+                        launched = updater.launch_pending_installer()
+                        self.assertTrue(launched)
+                        se_mock.assert_called_once()
+                        self.assertEqual(se_mock.call_args[0][2], str(staged))
+                        self.assertIn("/SILENT", se_mock.call_args[0][3])
+                else:
+                    with mock.patch.object(subprocess, "Popen") as popen_mock:
+                        launched = updater.launch_pending_installer()
+                        self.assertTrue(launched)
+                        popen_mock.assert_called_once()
+                        cmd = popen_mock.call_args[0][0]
+                        self.assertEqual(cmd[0], str(staged))
+                        self.assertEqual(cmd[1], "/SILENT")
 
     def test_single_instance_reuses_running_server(self):
         class StateHandler(BaseHTTPRequestHandler):

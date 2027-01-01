@@ -280,7 +280,7 @@ class KeycheckTool(unittest.TestCase):
             got = keycheck.load_mixxx(db)
             self.assertEqual(db.read_bytes(), before)
         self.assertEqual(got[str(song.resolve())], "6B")
-        self.assertEqual(got["/gone/b.mp3"], "8A")
+        self.assertEqual(got[str(Path("/gone/b.mp3").resolve())], "8A")
 
     def test_summary_counts(self):
         rows = [{"mixxx": "8A", "old": "8A", "new": "8A"}, {"mixxx": "8A", "old": "3B", "new": "9A"},
