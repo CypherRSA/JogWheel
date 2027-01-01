@@ -1,0 +1,60 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+    id 'com.chaquo.python'
+}
+
+android {
+    namespace 'com.neptunece.jogwheel'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.neptunece.jogwheel"
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName "0.3.11-beta.17"
+
+        ndk {
+            abiFilters "arm64-v8a", "x86_64"
+        }
+
+        python {
+            version "3.11"
+            pip {
+                install "yt-dlp"
+                install "mutagen"
+                install "numpy"
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+}
+
+tasks.register('copyJogWheelPython', Copy) {
+    from("${rootDir}/../jogwheel") {
+        exclude '**/__pycache__/**'
+        exclude '**/*.pyc'
+    }
+    into("${projectDir}/src/main/python/jogwheel")
+}
+
+preBuild.dependsOn(copyJogWheelPython)
+
+dependencies {
+    implementation 'androidx.core:core-ktx:1.12.0'
+    implementation 'androidx.appcompat:appcompat:1.6.1'
+}
