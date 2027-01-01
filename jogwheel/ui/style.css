@@ -278,11 +278,13 @@ td.flag small { display: block; font-weight: 400; color: var(--mist); }
   .rail {
     flex-wrap: nowrap !important;
     overflow-x: auto;
+    scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
     gap: 4px;
     padding: 8px 10px;
     max-width: 100%;
   }
+  .rail::-webkit-scrollbar { display: none; }
   .rail .nav { flex: 0 0 auto; white-space: nowrap; }
   .jw-steps, .ss-steps, .jw-grid { grid-template-columns: 1fr !important; }
   .jw-card, .notes, .ss-harm, .st-card { min-width: 0; max-width: 100%; overflow-wrap: break-word; }
@@ -290,5 +292,47 @@ td.flag small { display: block; font-weight: 400; color: var(--mist); }
   .dialog { width: calc(100vw - 24px) !important; max-width: calc(100vw - 24px) !important; }
   .dialog footer, .dialog .foot { flex-direction: column; align-items: stretch; gap: 8px; }
   .dialog footer button, .dialog .foot button { width: 100%; flex: 1 1 auto; }
-  .tablewrap { width: 100%; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+  /* Turn wide desktop tables into clean stacked cards on phones */
+  .tablewrap { overflow-x: visible !important; border: 0; background: transparent; padding: 0; }
+  .tablewrap table, .tablewrap tbody { display: block; width: 100%; }
+  .tablewrap thead { display: none; }
+  .tablewrap tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    background: #0D2230;
+    border: 1px solid #1D4155;
+    border-radius: 12px;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+  }
+  .tablewrap td {
+    display: inline-flex;
+    align-items: center;
+    border: 0 !important;
+    padding: 0 !important;
+    width: auto !important;
+    white-space: normal;
+  }
+  .tablewrap td.title, .tablewrap td:first-child:not(.pos) {
+    flex: 1 1 100%;
+    font-size: 13.5px;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+  .tablewrap td.pos {
+    font-size: 11px;
+    color: var(--amber);
+    font-weight: 700;
+  }
+  .tablewrap td.acts {
+    flex: 1 1 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 4px;
+    justify-content: flex-start;
+  }
 }
