@@ -14,7 +14,6 @@ else
 fi
 
 cd "$HOME/JogWheel"
-python -m pip install --upgrade pip
 python -m pip install -r requirements.txt || true
 
 cat << 'LAUNCH' > "$HOME/start-jogwheel.sh"

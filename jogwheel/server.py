@@ -493,6 +493,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, self._api(method, path[5:], q, body))
         except (ValueError, IndexError, KeyError) as e:
             self._send(400, {"error": str(e) if isinstance(e, ValueError) else "Bad request"})
+        except (BrokenPipeError, ConnectionResetError):
+            return
         except Exception as e:
             debug.log("api", f"{method} {path} failed", e)
             self._send(500, {"error": f"Something went wrong: {e.__class__.__name__}"})
