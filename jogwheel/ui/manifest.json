@@ -1,0 +1,10 @@
+{
+  "name": "JogWheel",
+  "short_name": "JogWheel",
+  "description": "Lightweight DJ set preparation and harmonic mixing tool.",
+  "start_url": "/#/home",
+  "display": "standalone",
+  "background_color": "#071520",
+  "theme_color": "#071520",
+  "orientation": "any"
+}

@@ -11,7 +11,10 @@ from pathlib import Path
 
 
 def _detect():
-    if "ANDROID_ARGUMENT" in os.environ or hasattr(sys, "getandroidapilevel"):
+    if ("ANDROID_ARGUMENT" in os.environ
+            or "TERMUX_VERSION" in os.environ
+            or os.path.isdir("/data/data/com.termux")
+            or hasattr(sys, "getandroidapilevel")):
         return "android"
     if sys.platform.startswith("win"):
         return "windows"
@@ -47,6 +50,14 @@ def cache_dir():
 
 
 def music_dir():
+    if OS == "android":
+        for cand in (
+            Path.home() / "storage" / "music",
+            Path("/storage/emulated/0/Music"),
+            Path.home() / "storage" / "shared" / "Music",
+        ):
+            if cand.is_dir():
+                return cand
     for name in ("Music", "Documents"):
         p = Path.home() / name
         if p.is_dir():
