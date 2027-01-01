@@ -122,6 +122,9 @@ def _analyse_job(job, source):
     finally:
         analysis.save_cache(cache)  # even if cancelled: what's done is remembered for next time
     if len(tracks) < 2:
+        why_skip = skipped[0]["error"] if skipped else ""
+        if why_skip:
+            raise ValueError(f"Need at least 2 readable tracks to build a set. ({skipped[0]['name']}: {why_skip})")
         raise ValueError("Need at least 2 readable tracks to build a set.")
 
     job.detail = {"stage": "ordering", "count": len(tracks)}
