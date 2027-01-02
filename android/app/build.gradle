@@ -12,7 +12,7 @@ android {
         applicationId "com.neptunece.jogwheel"
         minSdk 24
         targetSdk 34
-        versionCode 6
+        versionCode 7
         versionName "0.3.11-beta.17"
 
         ndk {
@@ -25,6 +25,7 @@ android {
                 options "--no-deps"
                 install "yt-dlp"
                 install "mutagen"
+                install "chaquopy-libgfortran"
                 install "chaquopy-openblas"
                 install "numpy"
                 install "scipy"

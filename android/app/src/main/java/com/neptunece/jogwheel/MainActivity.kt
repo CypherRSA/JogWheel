@@ -50,13 +50,29 @@ class MainActivity : AppCompatActivity() {
         webView.webViewClient = WebViewClient()
         setContentView(webView)
 
-        webView.loadDataWithBaseURL(
-            null,
-            "<html><body style='background:#081822;color:#e6eef4;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0'>Starting JogWheel...</body></html>",
-            "text/html",
-            "utf-8",
-            null
-        )
+        val splashHtml = """
+            <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+            <style>
+              body{margin:0;height:100vh;background:#081822;color:#e6eef4;font-family:system-ui,-apple-system,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;overflow:hidden}
+              .glow{position:absolute;width:240px;height:240px;border-radius:50%;background:radial-gradient(circle,rgba(245,182,58,.2) 0%,rgba(245,182,58,0) 70%);animation:pulse 2s ease-in-out infinite}
+              .disc{position:relative;width:96px;height:96px;animation:spin 1.6s linear infinite;filter:drop-shadow(0 12px 24px rgba(0,0,0,.45))}
+              .title{position:relative;font-size:20px;font-weight:700;letter-spacing:.3px;color:#fff}
+              .sub{position:relative;font-size:13px;color:#8aa4b6}
+              @keyframes spin{to{transform:rotate(360deg)}}
+              @keyframes pulse{0%,100%{transform:scale(.92);opacity:.75}50%{transform:scale(1.08);opacity:1}}
+            </style></head><body>
+              <div class="glow"></div>
+              <svg class="disc" viewBox="0 0 108 108" xmlns="http://www.w3.org/2000/svg">
+                <circle cx="54" cy="54" r="44" fill="#0d2230" stroke="#f5b63a" stroke-width="5"/>
+                <circle cx="54" cy="54" r="18" fill="#f5b63a"/>
+                <circle cx="54" cy="54" r="6" fill="#081822"/>
+                <circle cx="80" cy="54" r="4" fill="#f5b63a"/>
+              </svg>
+              <div class="title">JogWheel</div>
+              <div class="sub">Warming up audio engine...</div>
+            </body></html>
+        """.trimIndent()
+        webView.loadDataWithBaseURL(null, splashHtml, "text/html", "utf-8", null)
 
         thread(start = true, isDaemon = true) {
             try {
