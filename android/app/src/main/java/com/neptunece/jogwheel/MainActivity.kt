@@ -53,23 +53,37 @@ class MainActivity : AppCompatActivity() {
         val splashHtml = """
             <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
             <style>
-              body{margin:0;height:100vh;background:#081822;color:#e6eef4;font-family:system-ui,-apple-system,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;overflow:hidden}
-              .glow{position:absolute;width:240px;height:240px;border-radius:50%;background:radial-gradient(circle,rgba(245,182,58,.2) 0%,rgba(245,182,58,0) 70%);animation:pulse 2s ease-in-out infinite}
-              .disc{position:relative;width:96px;height:96px;animation:spin 1.6s linear infinite;filter:drop-shadow(0 12px 24px rgba(0,0,0,.45))}
-              .title{position:relative;font-size:20px;font-weight:700;letter-spacing:.3px;color:#fff}
-              .sub{position:relative;font-size:13px;color:#8aa4b6}
-              @keyframes spin{to{transform:rotate(360deg)}}
-              @keyframes pulse{0%,100%{transform:scale(.92);opacity:.75}50%{transform:scale(1.08);opacity:1}}
+              body{margin:0;height:100vh;background:#071520;color:#e6eef4;font-family:system-ui,-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;overflow:hidden}
+              .jw-splash{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#071520}
+              .jw-splash-glow{position:absolute;width:320px;height:320px;border-radius:50%;background:radial-gradient(circle,rgba(245,182,58,.18) 0%,rgba(245,182,58,0) 70%);filter:blur(18px);animation:jw-pulse 2.2s ease-in-out infinite}
+              .jw-splash-inner{position:relative;display:flex;flex-direction:column;align-items:center;gap:14px}
+              .jw-splash-disc{width:104px;height:104px;margin-bottom:4px;filter:drop-shadow(0 12px 26px rgba(0,0,0,.5));animation:jw-spin 1.8s linear infinite}
+              .jw-splash-disc svg{width:100%;height:100%;display:block}
+              .jw-splash-title{margin:0;font-size:26px;font-weight:800;letter-spacing:.4px;color:#fff}
+              .jw-splash-bar{width:150px;height:4px;border-radius:99px;background:rgba(29,65,85,.7);overflow:hidden}
+              .jw-splash-bar i{display:block;width:45%;height:100%;border-radius:99px;background:#F5B63A;animation:jw-slide 1.1s ease-in-out infinite}
+              @keyframes jw-spin{to{transform:rotate(360deg)}}
+              @keyframes jw-pulse{0%,100%{transform:scale(.92);opacity:.75}50%{transform:scale(1.08);opacity:1}}
+              @keyframes jw-slide{0%{transform:translateX(-110%)}100%{transform:translateX(240%)}}
             </style></head><body>
-              <div class="glow"></div>
-              <svg class="disc" viewBox="0 0 108 108" xmlns="http://www.w3.org/2000/svg">
-                <circle cx="54" cy="54" r="44" fill="#0d2230" stroke="#f5b63a" stroke-width="5"/>
-                <circle cx="54" cy="54" r="18" fill="#f5b63a"/>
-                <circle cx="54" cy="54" r="6" fill="#081822"/>
-                <circle cx="80" cy="54" r="4" fill="#f5b63a"/>
-              </svg>
-              <div class="title">JogWheel</div>
-              <div class="sub">Warming up audio engine...</div>
+              <div class="jw-splash" role="status" aria-live="polite" aria-label="Starting JogWheel">
+                <div class="jw-splash-glow" aria-hidden="true"></div>
+                <div class="jw-splash-inner">
+                  <div class="jw-splash-disc" aria-hidden="true">
+                    <svg viewBox="0 0 120 120">
+                      <circle cx="60" cy="60" r="54" fill="#071520" stroke="#1D4155" stroke-width="2"/>
+                      <circle cx="60" cy="60" r="44" fill="none" stroke="rgba(245,182,58,0.18)" stroke-width="1.5"/>
+                      <circle cx="60" cy="60" r="36" fill="none" stroke="rgba(245,182,58,0.34)" stroke-width="2" stroke-dasharray="28 14"/>
+                      <circle cx="60" cy="60" r="26" fill="none" stroke="#F5B63A" stroke-width="3" stroke-dasharray="46 118" stroke-linecap="round"/>
+                      <circle cx="60" cy="60" r="11" fill="#F5B63A"/>
+                      <circle cx="60" cy="60" r="4.5" fill="#071520"/>
+                      <line x1="60" y1="16" x2="60" y2="30" stroke="#F5B63A" stroke-width="3" stroke-linecap="round"/>
+                    </svg>
+                  </div>
+                  <h1 class="jw-splash-title">JogWheel</h1>
+                  <div class="jw-splash-bar" aria-hidden="true"><i></i></div>
+                </div>
+              </div>
             </body></html>
         """.trimIndent()
         webView.loadDataWithBaseURL(null, splashHtml, "text/html", "utf-8", null)
