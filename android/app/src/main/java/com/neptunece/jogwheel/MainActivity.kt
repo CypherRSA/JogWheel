@@ -7,28 +7,29 @@ import android.webkit.WebViewClient
 import androidx.appcompat.app.AppCompatActivity
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlin.concurrent.thread
 
 class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
+    @Volatile private var startupError: String? = null
+
+    private fun showError(msg: String) {
+        runOnUiThread {
+            val escaped = msg
+                .replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+            val html = "<html><body style='background:#081822;color:#f5b63a;font-family:monospace;padding:16px;white-space:pre-wrap;font-size:13px;'>" +
+                "<h3 style='color:#fff;margin-top:0'>JogWheel failed to start</h3>$escaped</body></html>"
+            webView.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+        }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        if (!Python.isStarted()) {
-            Python.start(AndroidPlatform(this))
-        }
-
-        thread(start = true, isDaemon = true) {
-            try {
-                val py = Python.getInstance()
-                val mod = py.getModule("jogwheel.server")
-                mod.callAttr("main")
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }
 
         webView = WebView(this)
         webView.settings.javaScriptEnabled = true
@@ -37,9 +38,51 @@ class MainActivity : AppCompatActivity() {
         webView.webViewClient = WebViewClient()
         setContentView(webView)
 
-        webView.postDelayed({
-            webView.loadUrl("http://127.0.0.1:8765/")
-        }, 1800)
+        webView.loadDataWithBaseURL(
+            null,
+            "<html><body style='background:#081822;color:#e6eef4;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0'>Starting JogWheel...</body></html>",
+            "text/html",
+            "utf-8",
+            null
+        )
+
+        thread(start = true, isDaemon = true) {
+            try {
+                if (!Python.isStarted()) {
+                    Python.start(AndroidPlatform(this))
+                }
+                val py = Python.getInstance()
+                val mod = py.getModule("jogwheel.server")
+                mod.callAttr("main")
+            } catch (e: Throwable) {
+                startupError = e.stackTraceToString()
+                showError(startupError!!)
+            }
+        }
+
+        thread(start = true, isDaemon = true) {
+            val deadline = System.currentTimeMillis() + 15000L
+            while (System.currentTimeMillis() < deadline) {
+                if (startupError != null) return@thread
+                try {
+                    val conn = URL("http://127.0.0.1:8765/").openConnection() as HttpURLConnection
+                    conn.connectTimeout = 500
+                    conn.readTimeout = 500
+                    conn.requestMethod = "GET"
+                    val code = conn.responseCode
+                    conn.disconnect()
+                    if (code in 200..499) {
+                        runOnUiThread { webView.loadUrl("http://127.0.0.1:8765/") }
+                        return@thread
+                    }
+                } catch (_: Exception) {
+                    Thread.sleep(300)
+                }
+            }
+            if (startupError == null) {
+                showError("Timed out waiting for http://127.0.0.1:8765/ to respond.")
+            }
+        }
     }
 
     override fun onBackPressed() {
