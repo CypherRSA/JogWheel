@@ -22,6 +22,7 @@ android {
         python {
             version "3.10"
             pip {
+                options "--no-deps"
                 install "yt-dlp"
                 install "mutagen"
                 install "numpy"
@@ -32,7 +33,7 @@ android {
                 install "joblib"
                 install "pooch"
                 install "typing_extensions"
-                install "--no-deps", "librosa==0.10.2.post1"
+                install "librosa==0.10.2.post1"
             }
         }
     }
