@@ -31,9 +31,8 @@ android {
                 install "decorator"
                 install "joblib"
                 install "pooch"
-                install "msgpack"
                 install "typing_extensions"
-                install "librosa==0.10.2.post1"
+                install "--no-deps", "librosa==0.10.2.post1"
             }
         }
     }
