@@ -5,6 +5,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.system.Os
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.appcompat.app.AppCompatActivity
@@ -90,6 +91,9 @@ class MainActivity : AppCompatActivity() {
 
         thread(start = true, isDaemon = true) {
             try {
+                try {
+                    Os.setenv("JOGWHEEL_FFMPEG", "${applicationInfo.nativeLibraryDir}/libffmpeg.so", true)
+                } catch (_: Throwable) {}
                 if (!Python.isStarted()) {
                     Python.start(AndroidPlatform(this))
                 }

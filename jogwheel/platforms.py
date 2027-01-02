@@ -150,6 +150,9 @@ def bundle_dir():
 
 def ffmpeg_path():
     """Locate ffmpeg executable, preferring a bundled binary before system PATH."""
+    env_ff = os.environ.get("JOGWHEEL_FFMPEG")
+    if env_ff and Path(env_ff).is_file():
+        return env_ff
     exe_name = "ffmpeg.exe" if OS == "windows" else "ffmpeg"
     bdir = bundle_dir()
     candidates = [
