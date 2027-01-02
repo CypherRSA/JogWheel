@@ -53,7 +53,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 val py = Python.getInstance()
                 val mod = py.getModule("jogwheel.server")
-                mod.callAttr("main")
+                mod.callAttr("serve", 8765, false)
             } catch (e: Throwable) {
                 startupError = e.stackTraceToString()
                 showError(startupError!!)
