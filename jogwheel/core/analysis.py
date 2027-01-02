@@ -124,22 +124,13 @@ def _load_via_ffmpeg(path, offset, duration, sr):
         raise FileNotFoundError("ffmpeg executable not found.")
     with tempfile.TemporaryDirectory() as d:
         out = os.path.join(d, "tmp.wav")
-        res = subprocess.run(
+        subprocess.run(
             [ffmpeg_bin, "-v", "error", "-ss", str(offset), "-t", str(duration),
              "-i", str(path), "-ac", "1", "-ar", str(sr), "-y", out],
-            capture_output=True,
-            text=True,
+            check=True,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
         )
-        if res.returncode != 0:
-            raise RuntimeError(f"ffmpeg ({res.returncode}): {(res.stderr or '').strip()[:160]}")
-        try:
-            y, _ = librosa.load(out, sr=sr, mono=True)
-        except Exception:
-            import numpy as _np
-            from scipy.io import wavfile as _wf
-            _, _raw = _wf.read(out)
-            y = _raw.astype(_np.float32) / (32768.0 if _raw.dtype == _np.int16 else 1.0)
+        y, _ = librosa.load(out, sr=sr, mono=True)
     return y, sr
 
 
