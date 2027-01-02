@@ -12,7 +12,7 @@ android {
         applicationId "com.neptunece.jogwheel"
         minSdk 24
         targetSdk 34
-        versionCode 10
+        versionCode 11
         versionName "0.3.11-beta.17"
 
         ndk {
