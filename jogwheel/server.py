@@ -109,8 +109,8 @@ def _analyse_job(job, source):
             t0 = time.monotonic()
             try:
                 tracks.append(analysis.build_track(f, cache, tags))
-            except ImportError:
-                skipped.append({"name": f.name, "error": "Audio analysis libraries aren't installed. Run install.sh."})
+            except ImportError as e:
+                skipped.append({"name": f.name, "error": f"Audio analysis library missing ({e})."})
             except Exception as e:
                 skipped.append({"name": f.name, "error": str(e)[:160] or "couldn't read this file"})
             if needs:
