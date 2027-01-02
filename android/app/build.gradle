@@ -12,7 +12,7 @@ android {
         applicationId "com.neptunece.jogwheel"
         minSdk 24
         targetSdk 34
-        versionCode 3
+        versionCode 4
         versionName "0.3.11-beta.17"
 
         ndk {
@@ -24,6 +24,16 @@ android {
             pip {
                 install "yt-dlp"
                 install "mutagen"
+                install "numpy"
+                install "scipy"
+                install "lazy_loader"
+                install "audioread"
+                install "decorator"
+                install "joblib"
+                install "pooch"
+                install "msgpack"
+                install "typing_extensions"
+                install "librosa==0.10.2.post1"
             }
         }
     }
